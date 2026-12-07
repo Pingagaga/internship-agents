@@ -1,0 +1,44 @@
+{
+ "case_id": "N02",
+ "student": {
+  "dept": "資訊管理學系",
+  "program": "學士",
+  "grade": 4,
+  "admission_year": 111,
+  "is_foreign": false
+ },
+ "internship": {
+  "course_type": "domestic",
+  "academic_year": 115,
+  "semester": "下",
+  "credits": 6,
+  "hours": 600,
+  "weeks": 18,
+  "days_per_week": 5,
+  "hours_per_day": 6.7,
+  "org_name": "國內軟體公司（虛構）",
+  "employment": "non_employment",
+  "job_description": "資料分析實習",
+  "facts": [
+   "申請 6 學分、總時數 600 小時"
+  ]
+ },
+ "attachments": [
+  "INTERN_PLAN",
+  "CONTRACT",
+  "INSURANCE_PROOF"
+ ],
+ "items": [
+  {
+   "item_id": "R_HOURS_PER_CREDIT",
+   "type": "THRESHOLD",
+   "question": "每一學分實習時數至多 80 小時"
+  },
+  {
+   "item_id": "R_HOURS_PER_TERM",
+   "type": "THRESHOLD",
+   "question": "單一學期實習時數不超過 720 小時"
+  }
+ ],
+ "raw_text": "學生申請 6 學分、600 小時的校外實習，單學期完成。"
+}

@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 專案自訂（internship-agents）
+*.key
+data/corpus/embeddings.npy
+runs/

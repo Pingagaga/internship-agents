@@ -1,0 +1,63 @@
+{
+ "case_id": "S2",
+ "student": {
+  "dept": "資訊管理學系",
+  "program": "學士",
+  "grade": 4,
+  "admission_year": 111,
+  "is_foreign": false
+ },
+ "internship": {
+  "course_type": "domestic",
+  "academic_year": 115,
+  "semester": "下",
+  "credits": 4,
+  "hours": 300,
+  "weeks": 16,
+  "days_per_week": 3.5,
+  "org_name": "國內資訊服務公司（虛構）",
+  "employment": "unknown",
+  "job_description": "系統開發助理",
+  "facts": [
+   "申請書載明實習薪資與保險依系級辦法由企業自訂",
+   "尚未附實習合約",
+   "尚未附投保證明"
+  ]
+ },
+ "attachments": [
+  "INTERN_PLAN"
+ ],
+ "items": [
+  {
+   "item_id": "R_APPLICABLE_RULES",
+   "type": "APPLICABILITY",
+   "question": "本案適用哪些規章與版本"
+  },
+  {
+   "item_id": "R_HOURS_PER_CREDIT",
+   "type": "THRESHOLD",
+   "question": "每一學分實習時數至多 80 小時"
+  },
+  {
+   "item_id": "R_HOURS_PER_TERM",
+   "type": "THRESHOLD",
+   "question": "單一學期實習時數不超過 720 小時"
+  },
+  {
+   "item_id": "R_DEPT_SCHEDULE",
+   "type": "THRESHOLD",
+   "question": "系級：課別、學分、期間與每週天數（例：大四下 4 學分、每週不低於 3.5 天）"
+  },
+  {
+   "item_id": "R_INSURANCE",
+   "type": "RULE_TEXT",
+   "question": "保險：團體意外／傷害保險；僱傭型另含勞健保、勞退"
+  },
+  {
+   "item_id": "R_CONTRACT",
+   "type": "DOCUMENT",
+   "question": "已簽實習合約，且載明必要事項"
+  }
+ ],
+ "raw_text": "資管系大四學生，115 學年度下學期申請國內產業實習 4 學分、共 300 小時，每週 3.5 天，實習機構為國內資訊服務公司。申請書寫明依系上實施辦法，實習薪資與保險由企業自訂。目前只附實習計畫，未附合約與投保證明。"
+}

@@ -1,0 +1,90 @@
+{
+ "case_id": "S2",
+ "overall": "DISPUTED",
+ "preliminary": true,
+ "items": [
+  {
+   "item_id": "R_APPLICABLE_RULES",
+   "verdict": "PASS",
+   "confidence": "MEDIUM",
+   "cites": [
+    "DEPT-IMPL-20141008:第4條",
+    "SCH-IMPL-20250501:第9點第1款"
+   ],
+   "reason": "系級為主、系級未規定處依校級；保險一項兩者衝突，另列。"
+  },
+  {
+   "item_id": "R_HOURS_PER_CREDIT",
+   "verdict": "PASS",
+   "confidence": "HIGH",
+   "cites": [
+    "SCH-IMPL-20250501:第4點"
+   ],
+   "reason": "300 ≤ 80 × 4 = 320"
+  },
+  {
+   "item_id": "R_HOURS_PER_TERM",
+   "verdict": "PASS",
+   "confidence": "HIGH",
+   "cites": [
+    "SCH-IMPL-20250501:第4點"
+   ],
+   "reason": "300 ≤ 720"
+  },
+  {
+   "item_id": "R_DEPT_SCHEDULE",
+   "verdict": "PASS",
+   "confidence": "HIGH",
+   "cites": [
+    "DEPT-NOTICE-20261206:p1"
+   ],
+   "reason": "大四下 4 學分、每週 3.5 天"
+  },
+  {
+   "item_id": "R_INSURANCE",
+   "verdict": "DISPUTED",
+   "confidence": "LOW",
+   "cites": [
+    "DEPT-IMPL-20141008:第4條",
+    "SCH-IMPL-20250501:第9點第1款"
+   ],
+   "reason": "系級寫保險由企業自訂，校級寫傷害保險由系所編列或依合約支應，兩者衝突，需人工確認；另須看合約是否載明保險。",
+   "missing_docs": [
+    "CONTRACT",
+    "INSURANCE_PROOF"
+   ],
+   "dispute": {
+    "item_id": "R_INSURANCE",
+    "exec_verdict": "PASS",
+    "exec_cites": [
+     "DEPT-IMPL-20141008:第4條"
+    ],
+    "check_verdict": "DISPUTED",
+    "check_cites": [
+     "SCH-IMPL-20250501:第9點第1款"
+    ],
+    "diff_type": "VERSION",
+    "round": 2
+   }
+  },
+  {
+   "item_id": "R_CONTRACT",
+   "verdict": "INSUFFICIENT",
+   "confidence": "HIGH",
+   "cites": [
+    "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+   ],
+   "reason": "未附實習合約",
+   "missing_docs": [
+    "CONTRACT"
+   ]
+  }
+ ],
+ "missing_docs": [
+  "CONTRACT",
+  "INSURANCE_PROOF"
+ ],
+ "human_review_items": [
+  "R_INSURANCE"
+ ]
+}

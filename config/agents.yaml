@@ -1,0 +1,21 @@
+# 代理設定檔：每個代理「能用哪些工具、看得到哪些資料」。
+# F 依這份檔案組出 tools 字典與 view 傳給代理；清單外的東西代理在程式上拿不到。
+# 修改要全組同意。
+
+executor:            # L3a 執行代理（D）
+  tools: [regs_search, rule_check]          # regs_search 已由 F 限定在 applicable_doc_ids
+  sees:  [case, applicable_doc_ids, conflicts, rule_results]
+
+checker:             # L3b 查核代理（E）
+  tools: [regs_search_full, rule_check, citation_verify]
+  sees:  [case, applicable_doc_ids, conflicts, rule_results, exec_claims, dispute_cards, round]
+  # exec_claims 只有 item_id、verdict、cites；看不到執行代理的原文片段、reasoning、key_facts
+
+adjudicator:         # L3c 裁決代理（F）
+  tools: [rule_precedence, citation_verify]
+  sees:  [case, conflicts, rule_results, exec_output, check_output]
+
+limits:
+  max_rounds: 2              # 第二輪仍不一致就轉人工
+  search_k: 5
+  max_llm_calls_per_case: 12

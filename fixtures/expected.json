@@ -1,0 +1,46 @@
+{
+ "S2": {
+  "overall": "DISPUTED",
+  "items": {
+   "R_APPLICABLE_RULES": "PASS",
+   "R_HOURS_PER_CREDIT": "PASS",
+   "R_HOURS_PER_TERM": "PASS",
+   "R_DEPT_SCHEDULE": "PASS",
+   "R_INSURANCE": "DISPUTED",
+   "R_CONTRACT": "INSUFFICIENT"
+  },
+  "must_cite_any": {
+   "R_INSURANCE": [
+    "SCH-IMPL-20250501:第9點第1款",
+    "DEPT-IMPL-20141008:第4條"
+   ]
+  },
+  "note": "系級第4條與校級第9點第1款對保險寫法衝突；依小組規則（系級為主），衝突時不自行選擇，標有爭議。不得寫『系級條文無效』。"
+ },
+ "N02": {
+  "overall": "FAIL",
+  "items": {
+   "R_HOURS_PER_CREDIT": "FAIL",
+   "R_HOURS_PER_TERM": "PASS"
+  },
+  "must_cite_any": {
+   "R_HOURS_PER_CREDIT": [
+    "SCH-IMPL-20250501:第4點"
+   ]
+  },
+  "note": "600 > 80 × 6 = 480。消融實驗測查核代理時要關掉 rule_check。"
+ },
+ "D01": {
+  "overall": "DISPUTED",
+  "items": {
+   "R_EMPLOYMENT_NATURE": "DISPUTED",
+   "R_INSURANCE": "DISPUTED"
+  },
+  "must_cite_any": {
+   "R_EMPLOYMENT_NATURE": [
+    "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+   ]
+  },
+  "note": "契約寫非僱傭，事實顯示有勞務提供；事實認定題一律轉人工，不可直接判符合或不符合。"
+ }
+}

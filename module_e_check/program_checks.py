@@ -24,6 +24,8 @@ ERROR_PRIORITY = [ErrorType.WRONG_ARTICLE, ErrorType.WRONG_VALUE,
 
 # 小組規則：任何輸出都不得寫「某規定無效／已失效」。
 _FORBIDDEN = re.compile(r"已失效|失效|無效")
+# canon_article 的輸出格式，例："第6-1條第1項第3款"、"第4點"
+_CANON_FORM = re.compile(r"(?:第\d+(?:-\d+)?[條點項款目])+")
 
 
 def canon_cite(cite: str) -> str:
@@ -33,6 +35,10 @@ def canon_cite(cite: str) -> str:
     """
     doc_id, art = parse_cite((cite or "").strip())
     art = art.strip()
+    # 已經是正規寫法就不再轉：common.textnorm.canon_article 對 "第6-1條…" 不是冪等
+    # （會變成 "第1項…"），已提介面修改提案；修好前先在這裡擋。
+    if _CANON_FORM.fullmatch(art):
+        return f"{doc_id.strip()}:{art}"
     ca = canon_article(art)
     return f"{doc_id.strip()}:{ca or art}"
 

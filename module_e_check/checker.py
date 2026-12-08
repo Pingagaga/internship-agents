@@ -13,6 +13,7 @@ from typing import Optional
 
 from common.contracts import CheckOutput, CheckView, ClaimSummary, ErrorType, Review, Verdict
 
+from .llm_steps import LLMDown, judge, make_queries, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
                              program_verdict, required_added, scrub)
 
@@ -113,6 +114,36 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         if i not in findings:
             findings[i] = check_item(view.case, i, claims.get(i), view.conflicts, verify, rule_check)
 
-    note = "未執行 LLM 查核（僅程式查核）"
-    reviews = [build_review(findings[i], verify, None, note) for i in targets]
-    return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=[])
+    cards = {d.item_id: d for d in view.dispute_cards} if view.round >= 2 else {}
+
+    # 第二層 c：獨立檢索（LLM 產查詢；LLM 不可用時改用程式查詢，檢索照做）
+    llm_ok, notes = True, []
+    try:
+        queries, qnote = make_queries(view, targets, findings, cards, use_llm=True)
+    except LLMDown:
+        llm_ok = False
+        queries, qnote = make_queries(view, targets, findings, cards, use_llm=False)
+    if qnote:
+        notes.append(qnote)
+    hits = run_search(tools.get("regs_search_full"), queries)
+    snippet_ids = list(dict.fromkeys(h.chunk_id for i in targets for h in hits.get(i, [])))
+
+    # 第二層 d：判定（LLM 不可用或輸出無法解析 → 程式判定）
+    judged: Optional[dict] = None
+    if llm_ok:
+        try:
+            judged = judge(view, targets, findings, cards, hits, verify)
+        except LLMDown:
+            llm_ok = False
+    if not llm_ok:
+        notes.append("未執行 LLM 查核（僅程式查核）")
+    elif judged is None:
+        notes.append("LLM 判定輸出無法解析（僅程式查核）")
+        judged = {}
+
+    reviews = []
+    for i in targets:
+        item = judged.get(i) if judged else None
+        note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
+        reviews.append(build_review(findings[i], verify, item, note))
+    return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids)

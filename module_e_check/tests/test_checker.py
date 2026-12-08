@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from common.contracts import (CheckOutput, CheckView, ClaimSummary, ErrorType, ItemType, Verdict)
-from module_e_check import checker as chk_mod
+from module_e_check import llm_steps
 from module_e_check.checker import run_checker
 from stubs import fakes
 
@@ -34,7 +34,7 @@ def _no_llm(monkeypatch):
     """模擬沒有金鑰：LLM 呼叫一律丟出錯誤。"""
     def boom(*a, **kw):
         raise ValueError("找不到 GOOGLE_API_KEY")
-    monkeypatch.setattr(chk_mod, "llm", boom, raising=False)
+    monkeypatch.setattr(llm_steps, "llm", boom)
 
 
 def _rev(out: CheckOutput, item_id: str):
@@ -152,3 +152,118 @@ def test_no_search_tool_still_works(monkeypatch):
         ClaimSummary(item_id="R_INSURANCE", verdict=Verdict.PASS,
                      cites=["MOE-LAW-COOP-20250623:第6-1條第1項第3款"])]), tools)
     assert {r.item_id for r in out.reviews} == {"R_EMPLOYMENT_NATURE", "R_INSURANCE"}
+
+
+# ───── LLM 路徑（用寫死回應的假 LLM，只測程式的處理邏輯）─────
+import json as _json
+
+from common.contracts import DiffType, DisputeCard
+
+
+class ScriptedLLM:
+    """依呼叫順序回傳預先寫好的字串，並記下收到的 prompt。"""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt, kind="", max_new_tokens=1024, json_mode=False):
+        self.prompts.append(prompt)
+        r = self.responses.pop(0)
+        return r if isinstance(r, str) else _json.dumps(r, ensure_ascii=False)
+
+
+def _n02_wrong_claims():
+    return [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]),
+            ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+
+
+def test_llm_path_two_calls_and_post_checks(monkeypatch):
+    fake = ScriptedLLM(
+        {"queries": {"R_HOURS_PER_CREDIT": ["學分 時數 上限", "每學分 八十小時"],
+                     "R_HOURS_PER_TERM": ["單一學期 時數", "七百二十小時"]}},
+        {"reviews": [
+            {"item_id": "R_HOURS_PER_CREDIT", "agrees": True, "verdict": "PASS",
+             "cites": ["SCH-IMPL-20250501:第4點", "FAKE-DOC:第1條"], "error_type": "NONE",
+             "feedback": "該規定已失效", "added_cites": ["FAKE-DOC:第2條"]},
+            {"item_id": "R_HOURS_PER_TERM", "agrees": True, "verdict": "PASS",
+             "cites": ["SCH-IMPL-20250501:第4點"], "error_type": "NONE", "feedback": "300 未超過 720",
+             "added_cites": []}]})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert len(fake.prompts) == 2, "每一輪 LLM 呼叫不超過 2 次"
+    r = _rev(out, "R_HOURS_PER_CREDIT")
+    # 門檻題以規則程式為準，LLM 說 PASS 也要改成 FAIL、WRONG_VALUE
+    assert r.verdict == Verdict.FAIL and r.agrees is False and r.error_type == ErrorType.WRONG_VALUE
+    # 捏造條號一律刪除
+    assert not any(c.startswith("FAKE-DOC") for c in r.cites + r.added_cites)
+    assert "失效" not in r.feedback
+    assert out.snippet_ids and all("#" in s for s in out.snippet_ids)
+    # 查詢 prompt 只含判定與條號，不含任何執行代理的理由欄位
+    assert "reasoning" not in fake.prompts[0] and "key_facts" not in fake.prompts[0]
+
+
+def test_llm_bad_json_falls_back_to_program(monkeypatch):
+    fake = ScriptedLLM("不是 JSON", "還是不是 JSON")
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert len(fake.prompts) == 2
+    r = _rev(out, "R_HOURS_PER_CREDIT")
+    assert r.error_type == ErrorType.WRONG_VALUE and "僅程式查核" in r.feedback
+
+
+def test_llm_fact_item_disputed(monkeypatch):
+    fake = ScriptedLLM(
+        {"queries": {}},
+        {"reviews": [
+            {"item_id": "R_EMPLOYMENT_NATURE", "agrees": False, "verdict": "DISPUTED",
+             "cites": ["MOE-LAW-COOP-20250623:第6-1條第1項第3款"], "error_type": "FACT_MISREAD",
+             "feedback": "契約寫非僱傭，但有接聽客服、KPI 考核、扣津貼等勞務事實，需人工認定。", "added_cites": []},
+            {"item_id": "R_INSURANCE", "agrees": True, "verdict": "PASS",
+             "cites": ["MOE-LAW-COOP-20250623:第6-1條第1項第3款"], "error_type": "NONE", "feedback": "",
+             "added_cites": []}]})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    claims = [ClaimSummary(item_id="R_EMPLOYMENT_NATURE", verdict=Verdict.PASS,
+                           cites=["MOE-CONTRACT-EMP-20231228:第5條"]),
+              ClaimSummary(item_id="R_INSURANCE", verdict=Verdict.PASS,
+                           cites=["MOE-LAW-COOP-20250623:第6-1條第1項第3款"])]
+    out = run_checker(_view("D01", claims), _tools())
+    r = _rev(out, "R_EMPLOYMENT_NATURE")
+    assert r.verdict == Verdict.DISPUTED and r.agrees is False and r.error_type == ErrorType.FACT_MISREAD
+    assert "MOE-LAW-COOP-20250623:第6-1條第1項第3款" in r.added_cites
+    # LLM 沒給查詢 → 程式補足，每個要件仍是 2 個查詢
+    assert "R_EMPLOYMENT_NATURE" in fake.prompts[1]
+
+
+def test_round2_only_dispute_items(monkeypatch):
+    fake = ScriptedLLM(
+        {"queries": {"R_INSURANCE": ["實習 保險 新舊版本", "傷害保險 校級 系級 層級"]}},
+        {"reviews": [{"item_id": "R_INSURANCE", "agrees": False, "verdict": "DISPUTED",
+                      "cites": ["SCH-IMPL-20250501:第9點第1款"], "error_type": "INCOMPLETE",
+                      "feedback": "系級與校級寫法衝突。", "added_cites": []}]})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    card = DisputeCard(item_id="R_INSURANCE", exec_verdict=Verdict.PASS, exec_cites=["DEPT-IMPL-20141008:第4條"],
+                       check_verdict=Verdict.DISPUTED, check_cites=["SCH-IMPL-20250501:第9點第1款"],
+                       diff_type=DiffType.VERSION, round=1)
+    out = run_checker(_view("S2", _s2_claims(), round_=2, cards=[card]), _tools())
+    assert [r.item_id for r in out.reviews] == ["R_INSURANCE"]
+    assert len(fake.prompts) == 2
+    assert "VERSION" in fake.prompts[0] and "第二輪" in fake.prompts[0]
+    r = out.reviews[0]
+    assert r.verdict == Verdict.DISPUTED
+    assert {"DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"} <= set(r.cites)
+
+
+def test_prompts_documented():
+    """CHECK_PROMPT.md 必須收錄與程式相同的 prompt 原文。"""
+    from pathlib import Path
+    from module_e_check import prompts
+    md = (Path(prompts.__file__).parent / "CHECK_PROMPT.md").read_text(encoding="utf-8")
+    assert prompts.QUERY_PROMPT.strip() in md and prompts.JUDGE_PROMPT.strip() in md
+
+
+def test_canon_cite_keeps_canonical_form():
+    from module_e_check.program_checks import canon_cite
+    assert canon_cite("MOE-LAW-COOP-20250623:第6-1條第1項第3款") == "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+    assert canon_cite("MOE-LAW-COOP-20250623:第六條之一第一項第三款") == "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+    assert canon_cite("MOE-FAQ-REVIEW-V3-20231228:Q12") == "MOE-FAQ-REVIEW-V3-20231228:Q12"

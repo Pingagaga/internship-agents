@@ -1,0 +1,74 @@
+# E 查核代理：執行方式、驗收紀錄、介面修改提案
+
+## 檔案
+
+| 檔案 | 內容 |
+| --- | --- |
+| `checker.py` | 公開函式 `run_checker(view, tools) -> CheckOutput`；合併程式查核與 LLM 判定 |
+| `program_checks.py` | 第一層完整性、第二層 a 條號查核、b 數值查核、沒有 LLM 時的程式判定 |
+| `llm_steps.py` | 第二層 c 獨立檢索（LLM 產查詢＋程式檢索）、d 判定（LLM） |
+| `prompts.py` | 兩個 prompt 樣板 |
+| `CHECK_PROMPT.md` | prompt 原文與設計理由 |
+| `tests/test_checker.py` | 單元測試（stubs.fakes 工具＋寫死回應的假 LLM） |
+| `tests/run_acceptance.py` | 驗收腳本 |
+
+`tests/` 子資料夾會 import `stubs`（取得假工具傳給 `run_checker`），它是測試程式不是查核代理本身；
+`tests/test_contracts.py` 的隔離檢查只掃 `module_e_check/*.py`，查核代理本身沒有 import 任何其他模組。
+
+## 執行
+
+```bash
+python -m pytest module_e_check/tests -q                         # E 單元測試
+python -m pytest tests/test_contracts.py -k "test_E or isolation"  # 介面合約（E 與隔離）
+python -m pytest tests/test_contracts.py --fakes                  # 測試環境檢查
+python -m module_e_check.tests.run_acceptance                    # 驗收（stubs.fakes）
+python -m module_e_check.tests.run_acceptance --real             # A、B 完成後用真工具
+```
+
+## 驗收紀錄
+
+### 2026-12-08，工具：stubs.fakes，沒有 GOOGLE_API_KEY（只跑程式查核，LLM 呼叫 0 次）
+
+| 驗收項目 | 結果 |
+| --- | --- |
+| N02 錯誤主張（R_HOURS_PER_CREDIT 判 PASS、只引第 4 點） | ✅ agrees=False、error_type=WRONG_VALUE、verdict=FAIL；feedback「規則程式重算為 FAIL（600 > 80 × 6 = 480）」 |
+| 消融：拿掉 rule_check | ⚠️ 尚未能驗證 LLM。程式查核層**沒有**抓到錯誤（agrees=True、PASS），因為數值查核依設計不改用 `view.rule_results`。獨立檢索的片段**有**撈到 `SCH-IMPL-20250501#4`（每學分八十小時）。能不能靠這個片段推翻判定，要等有金鑰跑 LLM 判定才知道。另外 fakes 只有 10 個 chunk，檢索幾乎全撈回來，這個「有撈到」沒有參考價值，要等 A 的真語料再跑一次。 |
+| S2：只引 DEPT-IMPL-20141008:第4條 判 PASS | ✅ verdict=DISPUTED、added_cites=[SCH-IMPL-20250501:第9點第1款]、cites 兩邊都列、error_type=INCOMPLETE |
+| `pytest tests/test_contracts.py -k "test_E or isolation"` | ✅ 3 passed，沒有 skip |
+| `pytest tests/test_contracts.py --fakes` | ✅ 15 passed |
+
+待補：有金鑰後用 fakes 再跑一次；A、B 完成後用 `--real` 再跑一次。照實把結果補在這裡。
+
+## 介面修改提案（請拿到群組討論，由 F 修改）
+
+### 提案 1：`common/textnorm.canon_article` 對已正規化的「第N-M條」不是冪等（bug）
+
+- 現象：`canon_article("第6-1條第1項第3款")` 回傳 `"第1項第3款"`，條號整個掉了。
+  `canon_article("第六條之一第一項第三款")` 才會正確回 `"第6-1條第1項第3款"`。
+- 原因：`_PART` 的正規式只認「第六條之一」的中文寫法，不認正規化後的「第6-1條」。
+- 影響：`make_cite(doc_id, "第6-1條…")` 會產生錯的 cite；任何人對已正規化的條號再呼叫一次 `canon_article` 都會出錯
+  （B 的 citation_verify、D 的條號檢查、F 的裁決都可能踩到；fixtures 的 `MOE-LAW-COOP-20250623:第6-1條第1項第3款` 就是這種）。
+- 建議：`_PART` 加上 `(?:-(\d+))?` 接受「第6-1條」寫法，並加一個測試 `canon_article(canon_article(x)) == canon_article(x)`。
+- E 目前的處理：`program_checks.canon_cite` 先判斷是否已經是正規寫法，是的話不再轉。
+
+### 提案 2：`pytest -k "E or isolation"` 會選到全部 15 個測試
+
+- pytest 的 `-k` 不分大小寫，`E` 會配到每個名字裡有 e 的測試（`test_...`），所以 C、D 還沒完成時一定有 skip。
+- 建議 PROMPTS.md／README 改成 `-k "test_E or isolation"`（其他人同理：`-k "test_A"`、`-k "test_D or isolation"`…）。
+
+### 提案 3：`Review` 的範圍與 `test_E_checker` 的斷言
+
+- E 第一輪會對「案件要件 ∪ 執行代理有判定的要件」各輸出一筆 Review：執行代理漏掉的要件也會有一筆（INCOMPLETE）。
+  `test_E_checker` 斷言 `reviews 的 item_id == claims 的 item_id`，執行代理漏要件時會不一致（目前 fixtures 不會發生）。
+  建議改成 `⊇ claims 的 item_id`。
+- 第二輪只輸出 `dispute_cards` 上要件的 Review，請 F 在裁決時合併回第一輪結果。
+
+### 提案 4：`common.llm.llm_json` 的自動重試會讓呼叫次數翻倍（說明，不一定要改）
+
+- `llm_json` 解析失敗會再呼叫一次，E「每輪 ≤2 次」的限制可能變成 4 次。E 改用 `llm(json_mode=True)` 自己解析、不重試。
+  其他有次數上限的模組（C、D）可能也要注意。
+
+### 提案 5：消融時 `view.rule_results` 是否要一起清空（給 F）
+
+- E 的數值查核只用 tools 裡的 `rule_check`，不讀 `view.rule_results`；但 `view.rule_results` 仍會出現在 CheckView 裡。
+  F 做「關掉 rule_check」消融時，建議同時把 `rule_results` 清空，避免日後有人改程式時無意間用到。

@@ -1,0 +1,170 @@
+# 規則表（B 維護）。common/contracts.py 的 ITEM_CATALOG 每個 item_id 一筆。
+#
+# 欄位說明
+#   applies_when    案件欄位 → 允許的值。全部符合才適用；任一不符合 → applicable=False；
+#                   欄位沒填 → 適用與否還不知道，當成缺欄位（passed=None、missing_fields）。
+#   not_applicable  不適用時寫進 formula 的說明。
+#   required_fields 計算需要的案件欄位。任何一個是 null → passed=None，不判 PASS 也不判 FAIL。
+#   derive          欄位是 null 時，可以用哪些「案件已寫明」的欄位相乘得到（不可拿規章上限回推）。
+#   checks          門檻計算：value <op> limit（有 times 時上限 = limit × times 欄位）。
+#   courses         系級課別表：match 對學制、年級、學期，checks 是該課別的門檻。
+#   required_docs   DOCUMENT 題需要的附件代碼。
+#   cites           依據條號，一律寫死，不依賴檢索結果。
+#   cites_by        依某個案件欄位的值，再加上對應的條號。
+#
+# 註解裡的「原文」都對照過 origin/feat/A-corpus 的 data/text/<doc_id>.txt。
+# 改數值或條號前，請重新打開原文核對，再跑 python -m module_b_rules.check_rules。
+
+rules:
+
+  - item_id: R_APPLICABLE_RULES
+    type: APPLICABILITY
+    cites:
+      # 原文（DEPT-IMPL-20141008:第2條）：「本系大學部學生，於修畢第三學年課程後，均可申請參加本系所公告之產業實習機會，經審核通過後選修產業實習課程。」
+      - "DEPT-IMPL-20141008:第2條"
+      # 原文（SCH-IMPL-20250501:第2點）：「本要點所稱實習課程，指各學系(所、學位學程)規劃具有學分數，且對應專業能力所進行之職場屬性實務學習課程，不包含實驗課程及實作訓練課程。」
+      - "SCH-IMPL-20250501:第2點"
+      # 原文（MOE-LAW-COOP-20250623:第3條，第1項第2款）：「各類人才培育事項：包括學生及合作機構人員各類教育、培訓、研習、研討、實習或訓練等。」
+      - "MOE-LAW-COOP-20250623:第3條"
+
+  - item_id: R_HOURS_PER_CREDIT
+    type: THRESHOLD
+    required_fields: [credits, hours]
+    checks:
+      # 原文（SCH-IMPL-20250501:第4點第2款）：「每一學分校外實習時數至多八十小時」
+      - {value: hours, op: "<=", limit: 80, times: credits}
+    cites:
+      # 寫到「點」，與 fixtures/expected.json 的 must_cite_any 一致。
+      - "SCH-IMPL-20250501:第4點"
+
+  - item_id: R_HOURS_PER_TERM
+    type: THRESHOLD
+    required_fields: [hours]
+    checks:
+      # 原文（SCH-IMPL-20250501:第4點第2款）：「單一學期校外實習時數不可超過七百二十小時，實際實習時數由開課單位決定之。」
+      - {value: hours, op: "<=", limit: 720}
+    cites:
+      - "SCH-IMPL-20250501:第4點"
+
+  - item_id: R_DAILY_WEEKLY
+    type: THRESHOLD
+    required_fields: [hours_per_day, hours_per_week]
+    derive:
+      hours_per_week: [hours_per_day, days_per_week]
+    checks:
+      - {label: "每日", value: hours_per_day, op: "<=", limit: 8}
+      - {label: "每週", value: hours_per_week, op: "<=", limit: 40}
+    cites: []
+    cites_by:
+      employment:
+        # 原文（MOE-CONTRACT-EMP-20231228:第5條）：「每日正常實習時間不超過八小時，每週不超過四十小時」
+        employment: ["MOE-CONTRACT-EMP-20231228:第5條"]
+        # 原文（MOE-CONTRACT-NONEMP-20231228:第5條）：「安排每日實習時間不得超過八小時，每週實習時間，不得超過四十小時」
+        non_employment: ["MOE-CONTRACT-NONEMP-20231228:第5條"]
+        unknown: ["MOE-CONTRACT-EMP-20231228:第5條", "MOE-CONTRACT-NONEMP-20231228:第5條"]
+
+  - item_id: R_DEPT_SCHEDULE
+    type: THRESHOLD
+    applies_when:
+      dept: ["資訊管理學系", "資訊管理系", "資管系"]
+    not_applicable: "系級課別只列學士大四下學期（產業實習）與碩士研二上學期（專業實習），本案不在其中"
+    # 原文的實習月份（2～5 月、7～9 月中）無法檢查：Case 沒有起訖日期欄位。
+    # 碩士在職專班：原文只寫「研二」，沒有提到在職專班，因此不套用。
+    courses:
+      - name: "產業實習"
+        # 原文（DEPT-HANDBOOK-20170101:p3）：「大四下，4 學分（課名：產業實習，實習時間是 2 月至 5 月，共 4 個月，每周時間 3.5 天）」
+        # 原文（DEPT-NOTICE-20261206:p1）：「實習時間每周不得低於 3.5 天，若有事必須請假，請擇期補滿缺席時數」
+        match: {program: ["學士"], grade: [4], semester: ["下"]}
+        checks:
+          - {label: "學分", value: credits, op: "==", limit: 4}
+          - {label: "每週天數", value: days_per_week, op: ">=", limit: 3.5}
+        cites: ["DEPT-HANDBOOK-20170101:p3", "DEPT-NOTICE-20261206:p1"]
+      - name: "專業實習"
+        # 原文（DEPT-HANDBOOK-20170101:p3）：「研二上，2 學分（課名：專業實習，暑假期間 7 月至 9 月中，共 2.5 月，採每週全天 5 日）」
+        # 課別寫研二上、實際在暑假進行，申請書兩種寫法都可能出現，所以「上」「暑」都對到這門課。
+        match: {program: ["碩士"], grade: [2], semester: ["上", "暑"]}
+        checks:
+          - {label: "學分", value: credits, op: "==", limit: 2}
+          - {label: "每週天數", value: days_per_week, op: "==", limit: 5}
+        cites: ["DEPT-HANDBOOK-20170101:p3"]
+    cites: []
+
+  - item_id: R_FOREIGN_HOURS
+    type: THRESHOLD
+    applies_when:
+      is_foreign: [true]
+      # 契約類型是 unknown 時視為缺欄位（passed=None），不當成不適用，避免漏掉超時。
+      employment: [employment]
+    not_applicable: "本規定只適用境外生的僱傭型實習"
+    required_fields: [hours_per_week]
+    derive:
+      hours_per_week: [hours_per_day, days_per_week]
+    checks:
+      # 原文（MOE-FAQ-REVIEW-V3-20231228:Q12）：「惟針對境外生所開設校外實習課程如為具僱傭關係之工作型校外實習(涉及勞務提供或工作事實)，則應依就業服務法規定，每週工作時數以20小時為限，並須申請工作許可。」
+      - {label: "每週", value: hours_per_week, op: "<=", limit: 20}
+    cites:
+      - "MOE-FAQ-REVIEW-V3-20231228:Q12"
+
+  - item_id: R_INSURANCE
+    type: RULE_TEXT
+    cites:
+      # 原文（DEPT-IMPL-20141008:第4條）：「有關學生實習之薪資與保險，由各企業自訂。本系僅授與產業實習學分。」
+      - "DEPT-IMPL-20141008:第4條"
+      # 原文（SCH-IMPL-20250501:第9點第1款）：「學生校外實習期間，除學生團體平安保險外，辦理傷害保險並得附加傷害醫療險之費用，由各學系(所、學位學程)自行編列經費或依實習合約之規定支應。」
+      - "SCH-IMPL-20250501:第9點第1款"
+      # 原文（MOE-LAW-COOP-20250623:第6-1條第1項第3款）：「學校應為實習學生投保校外實習團體傷害保險，並應負擔保險費用；合作機構應為有從事學習訓練以外之勞務提供或工作事實之實習學生，依法辦理勞工保險、勞工職業災害保險、就業保險、全民健康保險及提繳勞工退休金等。」
+      - "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+    cites_by:
+      employment:
+        # 原文（MOE-CONTRACT-EMP-20231228:第7條）：「乙方學生於實習期間，甲方應依相關法規為乙方學生辦理勞工保險、勞工職業災害保險、就業保險、全民健康保險及提繳勞工退休金，並依規定支付保險費。乙方應為學生投保校外實習團體意外險，並支付保險費。」
+        employment: ["MOE-CONTRACT-EMP-20231228:第7條"]
+        # 原文（MOE-CONTRACT-NONEMP-20231228:第7條）：「乙方學生於實習期間，乙方應為學生投保校外實習團體意外險，並支付保險費。」
+        non_employment: ["MOE-CONTRACT-NONEMP-20231228:第7條"]
+        unknown: ["MOE-CONTRACT-EMP-20231228:第7條", "MOE-CONTRACT-NONEMP-20231228:第7條"]
+
+  - item_id: R_ORG_QUALIFICATION
+    type: RULE_TEXT
+    cites:
+      # 原文（SCH-IMPL-20250501:第5點第1款）：「實習機構與實習職務應經各學系(所、學位學程)檢核、評估與篩選，其評估結果效期以一學年為原則，效期過後應重新評估審查。」
+      - "SCH-IMPL-20250501:第5點第1款"
+    cites_by:
+      course_type:
+        # 原文（MOE-LAW-COOP-20250623:第6-2條第1項）：「合作機構應符合下列條件：一、經依法設立或登記。……七、非從事派遣業務之事業單位。」
+        # 施行日（同辦法第11條）：「第六條之二自一百十五年二月一日施行」
+        domestic: ["MOE-LAW-COOP-20250623:第6-2條第1項"]
+        # 原文（MOE-LAW-COOP-20250623:第6-2條第4項）：「境外合作機構應符合下列條件：一、經依境外法規設立或登記。」
+        # A 的切塊目前把第4項標成第2項，所以只引用到「條」。
+        overseas: ["MOE-LAW-COOP-20250623:第6-2條"]
+
+  - item_id: R_CONTRACT
+    type: DOCUMENT
+    required_docs: [CONTRACT]
+    # 附件代碼只能看出合約有沒有附，看不出內容，所以齊備時也在 formula 註明。
+    attached_note: "合約是否載明必要事項，仍須核對合約內容"
+    cites:
+      # 原文（MOE-LAW-COOP-20250623:第6-1條第1項）：「前條校外實習，學校應與合作機構就下列事項，納入第五條第一項之產學合作書面契約後，始得辦理」
+      - "MOE-LAW-COOP-20250623:第6-1條第1項"
+      # 原文（SCH-IMPL-20250501:第8點第1款）：「為確保學生實習安全與品質，各學系(所、學位學程)應與學生校外實習單位簽訂合約書」
+      - "SCH-IMPL-20250501:第8點第1款"
+
+  - item_id: R_EMPLOYMENT_NATURE
+    type: FACT
+    cites:
+      # 原文（MOE-LAW-COOP-20250623:第6-1條第1項第3款）：「合作機構應為有從事學習訓練以外之勞務提供或工作事實之實習學生，依法辦理勞工保險」
+      - "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+      # 原文（MOE-LAW-COOP-20250623:第6-1條第2項）：「學生實習期間於合作機構有從事學習訓練以外之勞務提供或工作事實者，所定產學合作書面契約應依勞動基準法規定辦理。」
+      - "MOE-LAW-COOP-20250623:第6-1條第2項"
+      # 原文（SCH-ACAD-INFO-20261027:p2）：「應依學生實際實習內容判斷實習生與實習機構間之關係及相關權利義務,並據以簽訂實習合約」
+      - "SCH-ACAD-INFO-20261027:p2"
+
+
+# rule_resolve 用：哪些文件只在特定情況適用。沒列在這裡的文件一律保留。
+document_scope:
+  # 委員會設置辦法屬組織規程，不是申請案的審查要件。
+  organizational: ["SCH-COMMITTEE-20230704", "DEPT-COMMITTEE-20140521"]
+  # documents.seed.csv 的 applies_to：「大專校院國內實習」「大專校院海外實習」
+  domestic_only: ["MOE-GUIDE-DOMESTIC-20231228"]
+  overseas_only: ["MOE-GUIDE-OVERSEAS-20231228"]
+  # 契約類型已確定、且不在審 R_EMPLOYMENT_NATURE 時，才排除另一型的範本。
+  employment_only: ["MOE-CONTRACT-EMP-20231228", "SCH-CONTRACT-EMP-20261206"]
+  non_employment_only: ["MOE-CONTRACT-NONEMP-20231228", "SCH-CONTRACT-NONEMP-20261206"]

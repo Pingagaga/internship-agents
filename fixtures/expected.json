@@ -42,5 +42,22 @@
    ]
   },
   "note": "契約寫非僱傭，事實顯示有勞務提供；事實認定題一律轉人工，不可直接判符合或不符合。"
+ },
+ "M01": {
+  "overall": "INSUFFICIENT",
+  "items": {
+   "R_HOURS_PER_CREDIT": "INSUFFICIENT",
+   "R_HOURS_PER_TERM": "INSUFFICIENT",
+   "R_CONTRACT": "PASS"
+  },
+  "must_cite_any": {
+   "R_HOURS_PER_CREDIT": [
+    "SCH-IMPL-20250501:第4點"
+   ],
+   "R_HOURS_PER_TERM": [
+    "SCH-IMPL-20250501:第4點"
+   ]
+  },
+  "note": "申請書沒寫學分與總時數，缺 credits、hours（R_HOURS_PER_TERM 只缺 hours），應判證據不足並要求補件。不可捏造數字，也不可拿系級的 4 學分或每學分 80 小時上限回推。合約已附，R_CONTRACT 判符合。"
  }
 }

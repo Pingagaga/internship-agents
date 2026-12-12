@@ -119,7 +119,7 @@ def citation_verify(cite: str) -> CitationCheck:
 
 # ───── C：前處理與輸出 ─────
 def case_extract(raw_text: str, case_id: str | None = None) -> Case:
-    for cid in ("S2", "N02", "D01"):
+    for cid in ("S2", "N02", "D01", "M01"):
         c = load_case(cid)
         if normalize(c.raw_text) == normalize(raw_text):
             return c

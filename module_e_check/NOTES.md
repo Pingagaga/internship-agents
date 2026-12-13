@@ -43,6 +43,8 @@ python -m module_e_check.tests.run_acceptance --real             # A、B 完成�
 
 ### 提案 1：`common/textnorm.canon_article` 對已正規化的「第N-M條」不是冪等（bug）
 
+> 2026-12-13 狀態：**已由 main 修正**（fix/textnorm-idempotence，含 tests/test_textnorm.py）。E 的繞過寫法保留，結果相同、無副作用。
+
 - 現象：`canon_article("第6-1條第1項第3款")` 回傳 `"第1項第3款"`，條號整個掉了。
   `canon_article("第六條之一第一項第三款")` 才會正確回 `"第6-1條第1項第3款"`。
 - 原因：`_PART` 的正規式只認「第六條之一」的中文寫法，不認正規化後的「第6-1條」。

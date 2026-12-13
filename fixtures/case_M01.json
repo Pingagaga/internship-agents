@@ -1,0 +1,51 @@
+{
+ "case_id": "M01",
+ "student": {
+  "dept": "資訊管理學系",
+  "program": "學士",
+  "grade": 4,
+  "admission_year": null,
+  "is_foreign": false
+ },
+ "internship": {
+  "course_type": "domestic",
+  "academic_year": 115,
+  "semester": "下",
+  "credits": null,
+  "hours": null,
+  "weeks": null,
+  "days_per_week": null,
+  "hours_per_day": null,
+  "org_name": "數據服務公司（虛構）",
+  "employment": "unknown",
+  "job_description": "資料處理實習",
+  "facts": [
+   "時數依公司排班",
+   "學分還沒跟老師確認",
+   "已附簽好的實習合約"
+  ]
+ },
+ "attachments": [
+  "INTERN_PLAN",
+  "CONTRACT",
+  "INSURANCE_PROOF"
+ ],
+ "items": [
+  {
+   "item_id": "R_HOURS_PER_CREDIT",
+   "type": "THRESHOLD",
+   "question": "每一學分實習時數至多 80 小時"
+  },
+  {
+   "item_id": "R_HOURS_PER_TERM",
+   "type": "THRESHOLD",
+   "question": "單一學期實習時數不超過 720 小時"
+  },
+  {
+   "item_id": "R_CONTRACT",
+   "type": "DOCUMENT",
+   "question": "已簽實習合約，且載明必要事項"
+  }
+ ],
+ "raw_text": "我是資管系大四學生，115 學年度下學期想申請國內產業實習，實習機構是數據服務公司（虛構），做資料處理實習。時數依公司排班，學分還沒跟老師確認。已附實習計畫、簽好的實習合約和投保證明。"
+}

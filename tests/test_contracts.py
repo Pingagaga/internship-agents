@@ -19,7 +19,7 @@ from common.contracts import (Case, CheckOutput, CheckView, CitationCheck, Claim
 from stubs import fakes
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ["S2", "N02", "D01"]
+CASES = ["S2", "N02", "D01", "M01"]
 
 
 def _real(module: str, name: str):

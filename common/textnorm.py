@@ -37,20 +37,25 @@ def cn2int(s: str) -> int:
     return total + cur
 
 
-_PART = re.compile(r"第([0-9一二三四五六七八九十百零〇兩]+)(條|點|項|款|目)(?:之([0-9一二三四五六七八九十]+))?")
+_NUMBER = r"[0-9一二三四五六七八九十百零〇兩]+"
+_PART = re.compile(
+    rf"第({_NUMBER})(?:-({_NUMBER}))?(條|點|項|款|目)(?:之({_NUMBER}))?"
+)
 
 
 def canon_article(s: str) -> str:
     """把條號正規化成固定寫法。
 
     '第 六 條之一 第一項第三款' → '第6-1條第1項第3款'
+    '第6-1條第1項第3款'        → '第6-1條第1項第3款'
     '第四點第二款'             → '第4點第2款'
     找不到條號時回傳空字串。
     """
     t = normalize(s)
     out = []
-    for num, unit, sub in _PART.findall(t):
+    for num, dashed_sub, unit, suffix_sub in _PART.findall(t):
         n = str(cn2int(num))
+        sub = dashed_sub or suffix_sub
         if sub:
             n += f"-{cn2int(sub)}"
         out.append(f"第{n}{unit}")

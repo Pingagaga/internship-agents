@@ -1,0 +1,7 @@
+{
+  "model_name": "BAAI/bge-m3",
+  "normalize_embeddings": true,
+  "num_documents": 22,
+  "num_chunks": 396,
+  "embedding_dim": 1024
+}

@@ -1,7 +1,149 @@
 """E：查核代理（公開介面，簽名不可改）。
-只能使用 tools 參數裡的工具；不得 import module_a_corpus、module_b_rules、module_d_exec、module_f_graph。"""
-from common.contracts import CheckOutput, CheckView
+只能使用 tools 參數裡的工具；不得 import module_a_corpus、module_b_rules、module_d_exec、module_f_graph。
+
+流程（兩層查核，參考 VerifiAgent）：
+  第一層（程式）完整性 → 第二層 a 條號查核、b 數值查核（程式）
+  → c 獨立檢索（LLM 產查詢、程式檢索）→ d 判定（LLM）→ 輸出後再驗一次條號。
+第二輪（view.round == 2）只重查 dispute_cards 上的要件。
+沒有 GOOGLE_API_KEY 或 LLM 失敗時，退回只用程式查核的結果，feedback 會註明。
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from common.contracts import CheckOutput, CheckView, ClaimSummary, ErrorType, Review, Verdict
+
+from .llm_steps import LLMDown, judge, make_queries, run_search
+from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
+                             program_verdict, required_added, scrub)
+
+
+def _targets(view: CheckView) -> list[str]:
+    """本輪要查核的要件。第一輪：案件要件 ∪ 執行代理有判定的要件；第二輪：爭點卡上的要件。"""
+    if view.round >= 2 and view.dispute_cards:
+        ids = [d.item_id for d in view.dispute_cards]
+    else:
+        ids = [it.item_id for it in view.case.items] + [c.item_id for c in view.exec_claims]
+    return list(dict.fromkeys(ids))
+
+
+def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
+                 llm_note: str = "") -> Review:
+    """把程式查核結果（與 LLM 判定，若有）合併成一筆 Review。
+
+    合併規則（程式為主）：
+    - 門檻題有 rule_check 結果 → verdict 以規則程式為準。
+    - 系級與上位規定衝突 → verdict 一律 DISPUTED，兩邊條號都列。
+    - 其餘採 LLM 判定；沒有 LLM 時用程式判定。
+    - 條號一律再過 citation_verify，不存在或已修正的刪除。
+    - error_type：程式查到的錯誤優先，其次才是 LLM 給的。
+    """
+    p_verdict, p_cites = program_verdict(f, verify)
+    exec_cites = [canon_cite(c) for c in (f.claim.cites if f.claim else [])]
+
+    llm_verdict, llm_err, llm_agrees, llm_cites, llm_added, llm_fb = None, None, None, [], [], ""
+    if llm_item:
+        try:
+            llm_verdict = Verdict(str(llm_item.get("verdict", "")).upper())
+        except ValueError:
+            llm_verdict = None
+        try:
+            llm_err = ErrorType(str(llm_item.get("error_type", "NONE")).upper())
+        except ValueError:
+            llm_err = None
+        a = llm_item.get("agrees")
+        llm_agrees = a if isinstance(a, bool) else None
+        llm_cites = verify.valid([str(c) for c in llm_item.get("cites") or []])
+        llm_added = verify.valid([str(c) for c in llm_item.get("added_cites") or []])
+        llm_fb = str(llm_item.get("feedback") or "")
+
+    # 判定
+    if f.rule_verdict is not None or f.force_disputed or llm_verdict is None:
+        verdict = p_verdict
+    else:
+        verdict = llm_verdict
+
+    # 條號：程式必列的 ＋ LLM 的；都沒有就用程式判定的條號
+    must = required_added(f, verify)
+    cites = list(dict.fromkeys((p_cites if verdict == p_verdict else []) + llm_cites + must))
+    if not cites:
+        cites = p_cites
+    added = [c for c in dict.fromkeys(must + llm_added + [c for c in cites])
+             if not covers(exec_cites, c)]
+
+    # 是否同意
+    agrees = (f.claim is not None and verdict == f.claim.verdict and not f.errors
+              and llm_agrees is not False and llm_err in (None, ErrorType.NONE))
+
+    # 錯誤類型
+    if agrees:
+        err = ErrorType.NONE
+    elif f.errors:
+        err = f.top_error
+    elif llm_err is not None:
+        err = llm_err
+    else:
+        err = ErrorType.NONE
+
+    fb_parts = list(f.notes) + ([llm_fb] if llm_fb else []) + ([llm_note] if llm_note else [])
+    feedback = scrub("；".join(p for p in fb_parts if p)) or ("同意執行代理的判定" if agrees else "")
+    return Review(item_id=f.item_id, agrees=agrees, verdict=verdict, cites=cites,
+                  error_type=err, feedback=feedback, added_cites=added)
 
 
 def run_checker(view: CheckView, tools: dict) -> CheckOutput:
-    raise NotImplementedError
+    """查核代理主程式：輸入 CheckView 與工具字典，輸出 CheckOutput。
+
+    tools：
+      citation_verify(cite)          必要
+      regs_search_full(query, k=5)   獨立檢索用（沒有就不做檢索）
+      rule_check(case, item_id)      可選；消融實驗時可能不在 tools 裡
+    """
+    verify = CiteVerifier(tools["citation_verify"])
+    rule_check = tools.get("rule_check")
+    claims: dict[str, ClaimSummary] = {c.item_id: c for c in view.exec_claims}
+
+    # 第一層：完整性一律對「全部要件」計算（第二輪也一樣，成本只有程式）
+    all_ids = list(dict.fromkeys([it.item_id for it in view.case.items] + list(claims)))
+    findings = {i: check_item(view.case, i, claims.get(i), view.conflicts, verify, rule_check)
+                for i in all_ids}
+    layer1_bad = any(not f.layer1_ok for f in findings.values())
+
+    targets = _targets(view)
+    for i in targets:
+        if i not in findings:
+            findings[i] = check_item(view.case, i, claims.get(i), view.conflicts, verify, rule_check)
+
+    cards = {d.item_id: d for d in view.dispute_cards} if view.round >= 2 else {}
+
+    # 第二層 c：獨立檢索（LLM 產查詢；LLM 不可用時改用程式查詢，檢索照做）
+    llm_ok, notes = True, []
+    try:
+        queries, qnote = make_queries(view, targets, findings, cards, use_llm=True)
+    except LLMDown:
+        llm_ok = False
+        queries, qnote = make_queries(view, targets, findings, cards, use_llm=False)
+    if qnote:
+        notes.append(qnote)
+    hits = run_search(tools.get("regs_search_full"), queries)
+    snippet_ids = list(dict.fromkeys(h.chunk_id for i in targets for h in hits.get(i, [])))
+
+    # 第二層 d：判定（LLM 不可用或輸出無法解析 → 程式判定）
+    judged: Optional[dict] = None
+    if llm_ok:
+        try:
+            judged = judge(view, targets, findings, cards, hits, verify)
+        except LLMDown:
+            llm_ok = False
+    if not llm_ok:
+        notes.append("未執行 LLM 查核（僅程式查核）")
+    elif judged is None:
+        notes.append("LLM 判定輸出無法解析（僅程式查核）")
+        judged = {}
+
+    reviews = []
+    for i in targets:
+        item = judged.get(i) if judged else None
+        note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
+        reviews.append(build_review(findings[i], verify, item, note))
+    return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids)

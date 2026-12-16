@@ -142,6 +142,14 @@ class SearchResult:
     hits: dict[str, list[SearchHit]] = field(default_factory=dict)
     failed: dict[str, tuple[int, int, str]] = field(default_factory=dict)
     tool_missing: bool = False
+    attempted: int = 0                     # 實際呼叫檢索工具的次數
+
+    @property
+    def ok(self) -> Optional[bool]:
+        """給 CheckOutput.search_ok：True 正常（含沒找到）／False 任一次失敗／None 未執行檢索。"""
+        if self.tool_missing or self.attempted == 0:
+            return None
+        return not self.failed
 
     def note(self, item_id: str) -> str:
         """給 feedback 的一句說明；檢索正常（含真的沒找到）時回空字串。"""
@@ -179,6 +187,7 @@ def run_search(search: Optional[Callable], queries: dict[str, list[str]]) -> Sea
     for item_id, qs in queries.items():
         seen, hits, n_fail, err = set(), [], 0, ""
         for q in qs:
+            res.attempted += 1
             try:
                 got = search(q, k=SEARCH_K)
             except Exception as e:

@@ -30,7 +30,8 @@ def _prompt(raw_text):
         "attachments 僅列明確已附文件，不列未附、待補或僅提到的文件。"
         "附件代碼：CONTRACT、INSURANCE_PROOF、INTERN_PLAN、ORG_APPLICATION、PARENT_CONSENT、OTHER。"
         "未提及的單值欄位填 null，未知 employment 填 unknown，無已知附件或事實填空陣列。"
-        "只輸出 JSON 物件，僅含 student、internship、attachments，不要輸出 items 或判定。\n"
+        "只輸出單一完整 JSON 物件，僅含 student、internship、attachments，不要輸出 items 或判定。\n"
+        "第一個字元必須是左大括號，最後一個字元必須是右大括號。禁止 Markdown 程式碼圍欄、評論、分析過程及重複輸出。\n"
         "student 欄位：dept、program（學士、碩士、碩士在職專班、其他）、grade、admission_year、is_foreign（布林）。\n"
         "internship 欄位：course_type（domestic、overseas）、academic_year、semester、credits、hours、weeks、"
         "days_per_week、hours_per_day、hours_per_week、org_name、employment、job_description、facts（字串陣列）。\n"
@@ -117,13 +118,15 @@ def _build_case(data, raw_text, case_id):
 
 
 def case_extract(raw_text: str, case_id: str | None = None) -> Case:
+    """擷取申請資料並依欄位生成審查要件，不直接判定合規。"""
     if not raw_text.strip():
         raise ValueError("申請文字不得為空")
     case_id = case_id or f"CASE-{uuid4().hex[:8]}"
     prompt = _prompt(raw_text)
     before = len(CALLS)
     # 共用 llm_json 本身已包含一次 JSON 解析重試。
-    data = llm_json(prompt, kind="C.case_extract", max_new_tokens=2048)
+    # 提高輸出 token 上限，降低回覆被截斷的風險（不等於實際用量）。
+    data = llm_json(prompt, kind="C.case_extract", max_new_tokens=8192)
     try:
         return _build_case(data, raw_text, case_id)
     except (ValueError, TypeError) as first:
@@ -131,7 +134,7 @@ def case_extract(raw_text: str, case_id: str | None = None) -> Case:
             raise ValueError(f"案件資料驗證失敗：{first}；模型輸出：{data!r}") from first
         # 尚有一次呼叫額度時才重試，直接使用共用 llm，避免額外的內建重試。
         retry = llm(prompt + "\n前次資料格式驗證失敗，請依原文修正，只輸出合法 JSON。",
-                    kind="C.case_extract.retry", max_new_tokens=2048, json_mode=True)
+                    kind="C.case_extract.retry", max_new_tokens=8192, json_mode=True)
         try:
             return _build_case(json.loads(retry), raw_text, case_id)
         except (ValueError, TypeError) as second:
@@ -139,21 +142,32 @@ def case_extract(raw_text: str, case_id: str | None = None) -> Case:
 
 
 def scope_check(case: Case, question: str = "") -> ScopeResult:
-    # 保留前一階段已通過測試的判斷規則。
-    question = question.strip()
-    if not question:
+    """依確定性規則判斷提問是否屬於實習審查範圍，不呼叫 LLM。"""
+    original = question.strip()
+    query = normalize(original)
+    if not query:
         return ScopeResult(in_scope=True)
+
+    def reject(reason):
+        return ScopeResult(in_scope=False, out_of_scope_questions=[original],
+                           reason=f"不在審查範圍：{reason}")
+
     excluded_rules = {
-        r"(錄取|通過|上榜).*(機率|機會|可能性|容易|高嗎)": "不提供錄取或通過機率預測",
-        r"(推薦|評價|哪家|哪一家|哪間|哪一間).*(公司|機構|企業|實習)": "不提供實習機構評價或推薦",
-        r"(公司|機構|企業).*(好不好|比較好|值得去)": "不提供實習機構評價或推薦",
-        r"(談薪|談判|議價|爭取加薪|要求加薪|提高薪資)": "不提供薪資談判建議",
-        r"(勞資爭議|法律意見|提告|打官司|求償)": "不提供勞資爭議的法律意見",
+        r"(錄取|通過|上榜).*(機率|機會|可能性|容易|高嗎)|有多大機會.*(錄取|通過)": "不提供錄取或通過機率預測",
+        r"(推薦|評價).*(公司|機構|企業|實習)|(?:公司|機構|企業|實習).*(好不好|比較好|值得去|推薦|評價)|哪(?:一)?(?:家|間).*(最好|較好|比較好)": "不提供實習機構評價或推薦",
+        r"談薪|談判|議價|爭取加薪|要求加薪|提高薪資|(?:薪水|薪資|待遇|津貼).*(怎麼談|如何談|怎樣談)|(?:怎麼|如何|怎樣)談.*(?:薪水|薪資|待遇|津貼)": "不提供薪資談判建議",
+        r"法律意見|法律諮詢|提告|打官司|求償|勞資爭議.*(?:怎麼處理|如何處理|怎麼辦|法律)": "不提供勞資爭議的法律意見",
     }
     for pattern, reason in excluded_rules.items():
-        if re.search(pattern, question):
-            return ScopeResult(in_scope=False, out_of_scope_questions=[question], reason=f"不在審查範圍：{reason}")
-    scope_keywords = ["實習", "學分", "時數", "工時", "學期", "保險", "投保", "合約", "契約", "附件", "補件", "規定", "規章", "資格", "僱傭", "境外生", "審查", "申請", "文件", "薪資", "津貼", "學制", "年級", "勞保", "健保", "勞退", "KPI", "考核", "扣款"]
-    if any(word in question for word in scope_keywords):
+        if re.search(pattern, query):
+            return reject(reason)
+
+    # 排除明確與校外實習無關的主題；保留本案的簡短追問。
+    if "實習" not in query and re.search(r"汽車保險|車險|旅遊保險|旅平險|房屋保險|信用卡|房貸|晚餐|食譜|天氣", query):
+        return reject("與校外實習無關")
+    scope_keywords = ["實習", "學分", "時數", "工時", "保險", "投保", "合約", "契約",
+                      "附件", "補件", "僱傭", "境外生", "薪資", "薪水", "津貼", "勞保",
+                      "健保", "勞退", "KPI", "考核", "扣款", "學制", "年級"]
+    if any(word in query for word in scope_keywords) or re.search(r"(?:本案|這個案子|上述|校外).*(?:規定|規章|資格|審查|申請|文件)|(?:需要|須|要).*(?:繳交|檢附|補交).*文件", query):
         return ScopeResult(in_scope=True, reason="屬於校外實習審查範圍")
-    return ScopeResult(in_scope=False, out_of_scope_questions=[question], reason="不在審查範圍：未辨識到校外實習相關問題")
+    return reject("未辨識到校外實習相關問題")

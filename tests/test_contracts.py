@@ -147,6 +147,21 @@ def test_D_executor(impl):
 
 
 # ───── E ─────
+@pytest.mark.parametrize("search_ok", [True, False, None])
+def test_E_check_output_search_ok_round_trip(search_ok):
+    output = CheckOutput(reviews=[], completeness_ok=True, search_ok=search_ok)
+    assert output.search_ok is search_ok
+    encoded = output.model_dump_json()
+    assert json.loads(encoded)["search_ok"] is search_ok
+    assert CheckOutput.model_validate_json(encoded) == output
+
+
+def test_E_check_output_legacy_payload_defaults_search_ok_to_none():
+    output = CheckOutput.model_validate({"reviews": [], "completeness_ok": True})
+    assert output.search_ok is None
+    assert output.model_dump()["search_ok"] is None
+
+
 def test_E_checker(impl):
     fn = impl("module_e_check.checker", "run_checker")
     for cid in CASES:

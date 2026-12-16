@@ -249,6 +249,9 @@ class CheckOutput(BaseModel):
     reviews: list[Review]
     completeness_ok: bool                  # 第一層：執行代理主張是否完整
     snippet_ids: list[str] = []
+    # True: search succeeded, including no hits. False: search failed.
+    # None: search was skipped or its status is unknown.
+    search_ok: bool | None = None
 
 
 class ClaimSummary(BaseModel):

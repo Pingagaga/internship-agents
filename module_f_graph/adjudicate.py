@@ -86,6 +86,11 @@ def adjudicate(
             conflicts[item_id].append((conflict, precedence, needs_human))
 
     notes, pending, items = [], [], []
+    search_ok = state["check_output"].search_ok
+    if search_ok is False:
+        notes.append("查核代理檢索工具故障")
+    elif search_ok is None:
+        notes.append("查核代理未執行檢索或狀態未知")
     for item in state["case"].items:
         item_id = item.item_id
         if item_id in first_items and item_id not in first_cards:
@@ -212,6 +217,7 @@ def adjudicate(
             agreed_in_first_round=first_round_agreement,
             has_conflict=bool(item_conflicts),
             checker_added_cites=bool(set(check_cites).intersection(cites) - set(exec_cites)),
+            search_ok=search_ok,
         )
         if confidence == Confidence.LOW and verdict != Verdict.DISPUTED:
             human_reason = "引用條號或效力待確認"

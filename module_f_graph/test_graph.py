@@ -4,12 +4,13 @@ import pytest
 
 from common import llm
 from common.contracts import (
-    CheckOutput, CheckView, Claim, Confidence, Conflict, DiffType, DocStatus, ErrorType,
+    CaseItem, CheckOutput, CheckView, Claim, Confidence, Conflict, DiffType, DocStatus, ErrorType,
     ExecOutput, FinalReport, ItemType, LogEntry, PrecedenceResult, Review, RuleCheckResult, Verdict,
 )
 from module_f_graph.graph import InteractiveReview, review_case
 from module_f_graph.loader import load_modules
 from stubs import fakes
+from module_e_check import checker as real_checker, llm_steps
 
 
 ALL_FAKES = {"A", "B", "C", "D", "E"}
@@ -97,7 +98,7 @@ def review_scenario(monkeypatch):
         *, item_type=ItemType.RULE_TEXT, outcomes=(Verdict.PASS,), check_cite=school,
         citation_status=DocStatus.CURRENT, missing_docs=None, added_cites=None,
         conflicts=(), exec_cites=None, statuses=None, completeness=(True, True),
-        error_types=(ErrorType.NONE, ErrorType.NONE), rule_cite=school,
+        error_types=(ErrorType.NONE, ErrorType.NONE), rule_cite=school, search_status=(True, True),
     ):
         item = case.items[0].model_copy(update={"type": item_type})
         test_case = case.model_copy(update={"items": [item]})
@@ -133,6 +134,7 @@ def review_scenario(monkeypatch):
                     cites=[check_cite], added_cites=added_cites or [], error_type=error_types[view.round - 1],
                 )],
                 completeness_ok=completeness[view.round - 1],
+                search_ok=search_status[view.round - 1],
             )
 
         def citation_verify(cite):
@@ -154,18 +156,64 @@ def review_scenario(monkeypatch):
     return run, item_id, same_level, ministry
 
 
-def test_first_round_agreement_is_high(review_scenario):
+@pytest.mark.parametrize(("search_ok", "confidence", "note"), [
+    (True, Confidence.HIGH, None),
+    (False, Confidence.MEDIUM, "查核代理檢索工具故障"),
+    (None, Confidence.MEDIUM, "查核代理未執行檢索或狀態未知"),
+])
+def test_first_round_agreement_confidence_requires_successful_search(review_scenario, search_ok, confidence, note):
     run, _, _, _ = review_scenario
-    report, _, views = run()
+    report, log, views = run(search_status=(search_ok,))
     assert report.overall == Verdict.PASS
-    assert report.items[0].confidence == Confidence.HIGH
+    assert report.items[0].confidence == confidence
+    assert report.human_review_items == []
     assert [view.round for view in views] == [1]
+    assert [entry.note for entry in log if entry.node == "adjudicate"] == [note or ""]
+
+
+@pytest.mark.parametrize(("article", "verdict", "confidence"), [
+    ("第5點", Verdict.PASS, Confidence.HIGH),
+    ("第99點", Verdict.DISPUTED, Confidence.LOW),
+])
+def test_real_checker_zero_hits_still_requires_valid_rule_text_citation(monkeypatch, article, verdict, confidence):
+    item = CaseItem(item_id="R_ORG_QUALIFICATION", type=ItemType.RULE_TEXT, question="實習合作機構資格")
+    case = fakes.load_case("N02").model_copy(update={"items": [item]})
+    cite = f"SCH-IMPL-20250501:{article}"
+    original_checker = real_checker.run_checker
+    checked = []
+
+    def offline_llm(*args, **kwargs):
+        raise RuntimeError("測試程式查核路徑")
+
+    def checker(view, tools):
+        output = original_checker(view, tools)
+        assert output.search_ok is True and output.snippet_ids == []
+        checked.append(view.round)
+        return output
+
+    monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
+    monkeypatch.setattr(fakes, "regs_search_full", lambda query, k=5: [])
+    monkeypatch.setattr(fakes, "run_executor", lambda *_: ExecOutput(
+        claims=[Claim(item_id=item.item_id, verdict=Verdict.PASS, cites=[cite])],
+    ))
+    monkeypatch.setattr(llm_steps, "llm", offline_llm)
+    monkeypatch.setattr(real_checker, "run_checker", checker)
+
+    report, _ = review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES - {"E"})
+    assert report.items[0].verdict == verdict
+    assert report.items[0].confidence == confidence
+    assert checked == ([1] if verdict == Verdict.PASS else [1, 2])
 
 
 @pytest.mark.parametrize("second_verdict", [Verdict.PASS, Verdict.FAIL])
-def test_second_round_uses_only_checker_and_dispute_cards(review_scenario, second_verdict):
+@pytest.mark.parametrize("second_search_ok", [True, False, None])
+def test_second_round_uses_only_checker_and_dispute_cards(review_scenario, second_verdict, second_search_ok):
     run, item_id, _, _ = review_scenario
-    report, _, views = run(outcomes=(Verdict.FAIL, second_verdict))
+    report, log, views = run(outcomes=(Verdict.FAIL, second_verdict), search_status=(True, second_search_ok))
+    notes = [entry.note for entry in log if entry.node == "adjudicate"]
+    assert len(notes) == 2 and "檢索工具故障" not in notes[0]
+    assert ("檢索工具故障" in notes[1]) is (second_search_ok is False)
+    assert ("狀態未知" in notes[1]) is (second_search_ok is None)
     assert [view.round for view in views] == [1, 2]
     assert views[0].dispute_cards == []
     assert views[1].exec_claims == views[0].exec_claims
@@ -305,12 +353,16 @@ def test_invalid_agent_cite_does_not_override_program_evidence(
 def test_unresolved_conflict_goes_directly_to_human(review_scenario):
     run, item_id, _, _ = review_scenario
     cites = ("SCH-IMPL-20250501:第9點第1款", "DEPT-IMPL-20141008:第4條")
-    report, log, views = run(outcomes=(Verdict.FAIL,), conflicts=cites, check_cite=cites[1])
+    report, log, views = run(
+        outcomes=(Verdict.FAIL,), conflicts=cites, check_cite=cites[1], search_status=(False,),
+    )
     assert [view.round for view in views] == [1]
     assert report.human_review_items == [item_id]
     assert report.items[0].cites == list(cites)
     assert report.items[0].confidence == Confidence.LOW
-    assert any("規章衝突" in entry.note for entry in log)
+    note = next(entry.note for entry in log if entry.node == "adjudicate")
+    assert "查核代理檢索工具故障" in note
+    assert f"{item_id} 轉人工：規章衝突" in note
 
 
 def test_cross_level_department_conflict_cannot_be_auto_resolved(monkeypatch, review_scenario):
@@ -325,7 +377,8 @@ def test_cross_level_department_conflict_cannot_be_auto_resolved(monkeypatch, re
     assert report.items[0].cites == [school, department]
 
 
-def test_combined_threshold_failure_and_missing_document_keep_distinct_results(monkeypatch):
+@pytest.mark.parametrize("search_ok", [True, False, None])
+def test_combined_threshold_failure_and_missing_document_keep_distinct_results(monkeypatch, search_ok):
     case = fakes.load_case("N02")
     contract = next(item for item in fakes.load_case("S2").items if item.type == ItemType.DOCUMENT)
     case = case.model_copy(update={"items": [case.items[0], contract], "attachments": []})
@@ -338,6 +391,13 @@ def test_combined_threshold_failure_and_missing_document_keep_distinct_results(m
 
     monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
     monkeypatch.setattr(fakes, "run_executor", executor)
+    original_checker = fakes.run_checker
+
+    def checker(view, tools):
+        output = original_checker(view, tools)
+        return output.model_copy(update={"search_ok": search_ok})
+
+    monkeypatch.setattr(fakes, "run_checker", checker)
     report, log = review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES)
 
     assert report.overall == Verdict.FAIL

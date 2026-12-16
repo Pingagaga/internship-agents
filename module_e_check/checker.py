@@ -148,4 +148,5 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
         note = "；".join(n for n in (search.note(i), llm_note) if n)
         reviews.append(build_review(findings[i], verify, item, note))
-    return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids)
+    return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
+                       search_ok=search.ok)

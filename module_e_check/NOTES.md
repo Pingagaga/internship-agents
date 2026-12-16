@@ -88,4 +88,12 @@ python -m module_e_check.tests.run_acceptance --real             # A、B 完成�
 
 驗證：`python -m pytest module_e_check/tests -q` 20 passed（新增 4 個測試）；`run_acceptance --real` 在沒有 sentence-transformers 的環境下，feedback 會顯示 ModuleNotFoundError，不再靜默。
 
-待介面修改提案：feedback 是文字，F 無法可靠地用程式判斷。若小組希望裁決據此調整信心，需在 `CheckOutput` 加欄位（例如 `search_ok: bool = True`），由 F 決定。
+介面修改（F 同意）：`CheckOutput` 新增 `search_ok: bool | None = None`，E 依實際檢索狀況回傳：
+
+| 值 | 意思 |
+| --- | --- |
+| `True` | 檢索工具正常執行（沒找到條文也算成功） |
+| `False` | 同一輪任一次查詢工具失敗（例外） |
+| `None` | 未提供檢索工具，或本輪沒有要檢索的要件 |
+
+F 依此調整裁決與信心等級，檢索失敗或未確認時不輸出 HIGH。E 測試 25 passed（新增 5 個 search_ok 測試）。

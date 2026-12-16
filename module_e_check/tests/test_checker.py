@@ -337,3 +337,49 @@ def test_empty_search_prompt_still_says_no_snippets(monkeypatch):
     monkeypatch.setattr(llm_steps, "llm", fake)
     run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_empty))
     assert "沒有檢索到片段" in fake.prompts[1] and "檢索工具執行失敗" not in fake.prompts[1]
+
+
+# ───── CheckOutput.search_ok（True：正常／False：任一查詢失敗／None：未執行檢索）─────
+def test_search_ok_true_when_search_runs_even_if_empty(monkeypatch):
+    _no_llm(monkeypatch)
+    assert run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_empty)).search_ok is True
+    assert run_checker(_view("S2", _s2_insurance_claim()), _tools()).search_ok is True
+
+
+def test_search_ok_false_when_tool_raises(monkeypatch):
+    _no_llm(monkeypatch)
+    assert run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_boom)).search_ok is False
+
+
+def test_search_ok_false_when_any_query_fails(monkeypatch):
+    _no_llm(monkeypatch)
+    calls = {"n": 0}
+
+    def fail_once(query, k=5):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TimeoutError("slow")
+        return fakes.regs_search_full(query, k=k)
+
+    out = run_checker(_view("S2", _s2_insurance_claim()), _with_search(fail_once))
+    assert out.search_ok is False and out.snippet_ids
+
+
+def test_search_ok_none_when_no_tool(monkeypatch):
+    _no_llm(monkeypatch)
+    assert run_checker(_view("S2", _s2_insurance_claim()), _with_search(None)).search_ok is None
+
+
+def test_search_ok_none_when_nothing_to_search(monkeypatch):
+    _no_llm(monkeypatch)
+    calls = {"n": 0}
+
+    def counting(query, k=5):
+        calls["n"] += 1
+        return []
+
+    # 案件沒有任何要件、執行代理也沒有判定 → 沒有要查核的要件 → 沒有執行檢索
+    view = _view("S2", [])
+    view = view.model_copy(update={"case": view.case.model_copy(update={"items": []})})
+    out = run_checker(view, _with_search(counting))
+    assert calls["n"] == 0 and out.search_ok is None

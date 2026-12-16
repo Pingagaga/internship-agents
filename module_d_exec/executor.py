@@ -38,11 +38,11 @@ _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
     ),
     "R_HOURS_PER_CREDIT": (
         "每一學分 校外實習 時數 至多 八十小時 80小時",
-        "學分 實習時數 實施要點 學期實習",
+        "校外實習課程之開設 學分 實習時數 實施要點",
     ),
     "R_HOURS_PER_TERM": (
         "單一學期 校外實習 時數 不超過 七百二十小時 720小時",
-        "在學期間 實習總時數 整學期 實習期間",
+        "校外實習課程之開設 在學期間 實習總時數 整學期",
     ),
     "R_DAILY_WEEKLY": (
         "每日 正常實習時間 不超過 八小時 每週 四十小時 40小時",
@@ -65,12 +65,12 @@ _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
         "實習機構 評估 篩選 最近二年 性別平等工作法",
     ),
     "R_CONTRACT": (
-        "實習合約 合作契約書 必要事項 書面契約 僱傭關係 非僱傭關係",
-        "產學合作實施辦法 契約 保險 權利義務",
+        "實習合約書之內容 書面契約 必要事項 實習課程名稱 實習學分數",
+        "專科以上學校產學合作實施辦法 契約 保險 權利義務",
     ),
     "R_EMPLOYMENT_NATURE": (
-        "僱傭關係 非僱傭 勞務提供 工作事實 學習訓練 實習契約",
-        "遲到 扣津貼 考核 指揮監督 勞工保險 勞健保 勞退",
+        "僱傭關係 非僱傭 學習訓練以外 勞務提供 工作事實 實習契約",
+        "遲到 扣津貼 KPI考核 指揮監督 從屬性 勞工保險 勞健保 勞退",
     ),
 }
 
@@ -84,11 +84,12 @@ EXECUTOR_PROMPT_TEMPLATE = """你是「輔仁大學資管系校外實習資格�
 
 【小組審查規則】
 1. 規章優先順序：以系級（DEPT）規定為主；系級未規定之事項依校級（SCHOOL）；校級亦未規定時依教育部（MOE_LAW / MOE_GUIDE）。
-2. 衝突處理：若系級與上位（校級或教育部）規定對同一事項寫法衝突，或【衝突清單】已標示該要件存在衝突，系統不自行選擇適用何者，必須直接判為 DISPUTED（轉人工確認），並於 cites 同時列出兩邊衝突條號。
-3. 衝突清單回應：對於【衝突清單】上的每一項 conflict_id，都必須在 conflict_responses 中說明處理方式（例如標註為需人工確認，並並列衝突條號，不可選邊或宣稱無效）。
-4. FACT 類（事實認定）要件：若案件實際工作內容與契約類型標示不一致（例如契約寫非僱傭，但實際獨立作業、受 KPI 考核、遲到扣津貼等），或證據不足以認定，必須判為 DISPUTED（或證據不足時判 INSUFFICIENT），不可直接判 PASS 或 FAIL。
-5. THRESHOLD 類（門檻計算）要件：當本階段需要由你判定時，請先從檢索片段找出對應數值門檻，再與案件數值比對計算後判定。
-6. DOCUMENT 類或證據不足：若缺少必要文件或關鍵事實不足以支持符合／不符合，判為 INSUFFICIENT。
+2. 正式法規優先：同一事項若檢索片段同時包含正式法規（辦法、要點）與手冊、簡報、範本、常見問題等說明性文件，cites 優先引用正式法規的條號。
+3. 衝突處理：若系級與上位（校級或教育部）規定對同一事項寫法衝突，或【衝突清單】已標示該要件存在衝突，系統不自行選擇適用何者，必須直接判為 DISPUTED（轉人工確認），並於 cites 同時列出兩邊衝突條號。
+4. 衝突清單回應：對於【衝突清單】上的每一項 conflict_id，都必須在 conflict_responses 中說明處理方式（例如標註為需人工確認，並並列衝突條號，不可選邊或宣稱無效）。
+5. FACT 類（事實認定）要件：若案件實際工作內容與契約類型標示不一致（例如契約寫非僱傭，但實際獨立作業、受 KPI 考核、遲到扣津貼等），或證據不足以認定，必須判為 DISPUTED（或證據不足時判 INSUFFICIENT），不可直接判 PASS 或 FAIL。
+6. THRESHOLD 類（門檻計算）要件與缺資料處理：當本階段需要由你判定時，請先從檢索片段找出對應數值門檻，再與案件數值比對計算後判定。若計算所需的案件欄位缺失（如學分、時數未填或程式規則顯示缺欄位），必須判為 INSUFFICIENT 並說明待補件欄位；嚴禁自行猜測、捏造數字，或拿系級規定（例如 4 學分）或上限（例如每學分 80 小時）回推。
+7. DOCUMENT 類或證據不足：若缺少必要文件或關鍵事實不足以支持符合／不符合，判為 INSUFFICIENT；若所需文件已檢附且無明確違反或缺漏情事，依檢索到的條文判 PASS。
 
 【輸出格式要求】
 只輸出單一合法 JSON 物件，不要加 Markdown 圍欄或任何多餘說明文字，格式如下：
@@ -316,11 +317,25 @@ def _format_case_summary(case: Case) -> str:
     return "\n".join(lines)
 
 
-def _format_items(items: list[CaseItem]) -> str:
-    return "\n".join(
-        f"- item_id={it.item_id} | type={it.type.value} | 說明={it.question}"
-        for it in items
-    )
+def _format_items(items: list[CaseItem], rule_map: dict[str, RuleCheckResult] | None = None) -> str:
+    lines: list[str] = []
+    for it in items:
+        line = f"- item_id={it.item_id} | type={it.type.value} | 說明={it.question}"
+        rr = rule_map.get(it.item_id) if rule_map else None
+        if rr is not None:
+            hints: list[str] = []
+            if not rr.applicable:
+                hints.append(f"不適用（{rr.formula}）" if rr.formula else "不適用")
+            elif rr.missing_fields:
+                hints.append(f"缺計算欄位：{', '.join(rr.missing_fields)}")
+            elif rr.passed is not None:
+                hints.append(f"程式核對 passed={rr.passed}" + (f"（{rr.formula}）" if rr.formula else ""))
+            if rr.missing_docs:
+                hints.append(f"缺文件：{', '.join(rr.missing_docs)}")
+            if hints:
+                line += " | 程式規則狀態=" + "；".join(hints)
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _format_conflicts(conflicts: list[Conflict]) -> str:
@@ -350,13 +365,14 @@ def _build_prompt(
     items: list[CaseItem],
     conflicts: list[Conflict],
     hits: list[SearchHit],
+    rule_map: dict[str, RuleCheckResult] | None = None,
     retry_note: str = "",
 ) -> str:
     retry_section = f"\n【重試修正要求】\n{retry_note}\n" if retry_note else ""
     return EXECUTOR_PROMPT_TEMPLATE.format(
         retry_section=retry_section,
         case_summary=_format_case_summary(case),
-        items_text=_format_items(items),
+        items_text=_format_items(items, rule_map=rule_map),
         conflicts_text=_format_conflicts(conflicts),
         snippets_text=_format_snippets(hits),
     )
@@ -431,6 +447,7 @@ def _run_llm_evaluation(
     items: list[CaseItem],
     conflicts: list[Conflict],
     hits: list[SearchHit],
+    rule_map: dict[str, RuleCheckResult] | None = None,
 ) -> tuple[dict[str, Claim], dict[str, str]]:
     """步驟 3 & 4：分批呼叫 llm_json 判定、檢查引用並在缺有效條號時重試一次。"""
     available_cites = [c for c in (_normalize_cite(h.cite) for h in hits) if c]
@@ -448,7 +465,7 @@ def _run_llm_evaluation(
         if llm_calls >= _MAX_LLM_CALLS_PER_CASE:
             break
         batch_conflicts = conflicts if idx == 0 else []
-        prompt = _build_prompt(case, batch, batch_conflicts, hits)
+        prompt = _build_prompt(case, batch, batch_conflicts, hits, rule_map=rule_map)
         raw = llm_json(prompt, kind="L3a.executor", max_new_tokens=2048)
         llm_calls += 1
         batch_claims, batch_conf_resp = _parse_llm_payload(
@@ -469,7 +486,9 @@ def _run_llm_evaluation(
         retry_note = (
             f"以下要件尚未提供有效的檢索條號，請務必重新判定並從下列可用 cite 中挑選至少一個正確條號：{cites_list}。"
         )
-        retry_prompt = _build_prompt(case, need_retry, missing_conf, hits, retry_note=retry_note)
+        retry_prompt = _build_prompt(
+            case, need_retry, missing_conf, hits, rule_map=rule_map, retry_note=retry_note
+        )
         raw_retry = llm_json(retry_prompt, kind="L3a.executor.retry", max_new_tokens=1536)
         llm_calls += 1
         retry_claims, retry_conf_resp = _parse_llm_payload(
@@ -524,7 +543,7 @@ def run_executor(view: ExecView, tools: dict) -> ExecOutput:
         search_fn = tools["regs_search"]
         hits, snippet_ids = _retrieve_snippets(remaining_items, view.case, view.conflicts, search_fn)
         llm_claims, llm_conf_resp = _run_llm_evaluation(
-            view.case, remaining_items, view.conflicts, hits
+            view.case, remaining_items, view.conflicts, hits, rule_map=rule_map
         )
         claims_by_id.update(llm_claims)
         conflict_responses.update(llm_conf_resp)

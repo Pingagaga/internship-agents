@@ -125,14 +125,14 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         queries, qnote = make_queries(view, targets, findings, cards, use_llm=False)
     if qnote:
         notes.append(qnote)
-    hits = run_search(tools.get("regs_search_full"), queries)
-    snippet_ids = list(dict.fromkeys(h.chunk_id for i in targets for h in hits.get(i, [])))
+    search = run_search(tools.get("regs_search_full"), queries)
+    snippet_ids = list(dict.fromkeys(h.chunk_id for i in targets for h in search.hits.get(i, [])))
 
     # 第二層 d：判定（LLM 不可用或輸出無法解析 → 程式判定）
     judged: Optional[dict] = None
     if llm_ok:
         try:
-            judged = judge(view, targets, findings, cards, hits, verify)
+            judged = judge(view, targets, findings, cards, search, verify)
         except LLMDown:
             llm_ok = False
     if not llm_ok:
@@ -144,6 +144,8 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     reviews = []
     for i in targets:
         item = judged.get(i) if judged else None
-        note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
+        llm_note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
+        # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
+        note = "；".join(n for n in (search.note(i), llm_note) if n)
         reviews.append(build_review(findings[i], verify, item, note))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids)

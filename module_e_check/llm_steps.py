@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from common.contracts import Case, CheckView, DisputeCard, SearchHit
@@ -128,30 +129,76 @@ def make_queries(view: CheckView, targets: list[str], findings: dict[str, ItemFi
     return out, note
 
 
-def run_search(search: Optional[Callable], queries: dict[str, list[str]]) -> dict[str, list[SearchHit]]:
-    """依查詢表執行 regs_search_full（每個查詢 k=5），每個要件的結果依 chunk_id 去重。"""
-    res: dict[str, list[SearchHit]] = {}
+@dataclass
+class SearchResult:
+    """獨立檢索的結果。
+
+    hits：每個要件的片段（依 chunk_id 去重）。
+    failed：每個要件失敗的查詢數與例外類型，例如 {"R_INSURANCE": (2, 2, "RuntimeError")}
+            代表 2 個查詢中 2 個失敗。沒有失敗的要件不會出現。
+    tool_missing：tools 裡沒有 regs_search_full（例如消融實驗），完全沒做檢索。
+    「真的沒找到」＝不在 failed、tool_missing 為 False、hits 為空。
+    """
+    hits: dict[str, list[SearchHit]] = field(default_factory=dict)
+    failed: dict[str, tuple[int, int, str]] = field(default_factory=dict)
+    tool_missing: bool = False
+
+    def note(self, item_id: str) -> str:
+        """給 feedback 的一句說明；檢索正常（含真的沒找到）時回空字串。"""
+        if self.tool_missing:
+            return "未提供檢索工具，未做獨立檢索"
+        if item_id not in self.failed:
+            return ""
+        n_fail, n_total, err = self.failed[item_id]
+        if n_fail >= n_total:
+            return f"獨立檢索失敗（工具錯誤：{err}），本要件未經獨立檢索查證"
+        return f"獨立檢索部分失敗（{n_fail}/{n_total} 個查詢工具錯誤：{err}）"
+
+    def prompt_line(self, item_id: str) -> str:
+        """判定 prompt 中沒有片段或部分失敗時的說明；不可把工具故障寫成「沒有檢索到片段」。"""
+        if self.tool_missing:
+            return "（未提供檢索工具，沒有片段；不可據此認定規章沒有相關規定）"
+        if item_id in self.failed:
+            n_fail, n_total, _ = self.failed[item_id]
+            if n_fail >= n_total:
+                return "（檢索工具執行失敗，片段不可用；不可據此認定規章沒有相關規定）"
+            if not self.hits.get(item_id):
+                return f"（{n_fail}/{n_total} 個查詢因檢索工具執行失敗而沒有結果，其餘查詢沒有檢索到片段）"
+            return f"（另有 {n_fail}/{n_total} 個查詢因檢索工具執行失敗而沒有結果）"
+        return "" if self.hits.get(item_id) else "（沒有檢索到片段）"
+
+
+def run_search(search: Optional[Callable], queries: dict[str, list[str]]) -> SearchResult:
+    """依查詢表執行 regs_search_full（每個查詢 k=5），每個要件的結果依 chunk_id 去重。
+
+    工具拋出例外時不中斷查核，但記錄在 SearchResult.failed，與「真的沒找到」分開。
+    """
+    if search is None:
+        return SearchResult(hits={i: [] for i in queries}, tool_missing=True)
+    res = SearchResult()
     for item_id, qs in queries.items():
-        seen, hits = set(), []
+        seen, hits, n_fail, err = set(), [], 0, ""
         for q in qs:
-            if search is None:
-                continue
             try:
                 got = search(q, k=SEARCH_K)
-            except Exception:
-                got = []
+            except Exception as e:
+                n_fail += 1
+                err = err or type(e).__name__
+                continue
             for h in got:
                 if h.chunk_id not in seen:
                     seen.add(h.chunk_id)
                     hits.append(h)
-        res[item_id] = hits
+        res.hits[item_id] = hits
+        if n_fail:
+            res.failed[item_id] = (n_fail, len(qs), err)
     return res
 
 
 # ───────── 第二層 d：判定 ─────────
 
 def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
-          cards: dict[str, DisputeCard], hits: dict[str, list[SearchHit]],
+          cards: dict[str, DisputeCard], search: SearchResult,
           verify: CiteVerifier) -> Optional[dict[str, dict]]:
     """LLM 判定一次，回傳 {item_id: 該要件的原始輸出 dict}；輸出無法解析回 None。"""
     # 條號查核區塊：執行代理條號、規則程式條號、衝突條號、爭點卡條號
@@ -185,11 +232,12 @@ def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
     snip_lines = []
     for i in targets:
         snip_lines.append(f"〔{i}〕")
-        for h in hits.get(i, []):
+        for h in search.hits.get(i, []):
             snip_lines.append(f"<片段 cite=\"{h.cite}\" 層級=\"{h.level.value}\" 效力=\"{h.status.value}\" "
                               f"文件=\"{h.doc_name}\">{h.text[:SNIPPET_CHARS]}</片段>")
-        if not hits.get(i):
-            snip_lines.append("（沒有檢索到片段）")
+        line = search.prompt_line(i)
+        if line:
+            snip_lines.append(line)
 
     prompt = JUDGE_PROMPT.format(
         round_hint=_round_hint(view), case_summary=case_summary(view.case),

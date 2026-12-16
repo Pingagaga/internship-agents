@@ -74,3 +74,18 @@ python -m module_e_check.tests.run_acceptance --real             # A、B 完成�
 
 - E 的數值查核只用 tools 裡的 `rule_check`，不讀 `view.rule_results`；但 `view.rule_results` 仍會出現在 CheckView 裡。
   F 做「關掉 rule_check」消融時，建議同時把 `rule_results` 清空，避免日後有人改程式時無意間用到。
+
+## 2026-12-16：區分「檢索工具故障」與「真的沒找到」
+
+整合測試發現：`regs_search_full` 回傳空清單、拋出例外、或 tools 裡沒有這個工具，三種情況的 `CheckOutput` 原本完全相同，裁決可能把工具故障當成「沒有證據」，或在 E 沒查證時給高信心。
+
+在現有介面內的處理（只改 `module_e_check/`）：
+
+- `llm_steps.run_search()` 改回傳 `SearchResult`，記錄每個要件失敗的查詢數與例外類型，以及是否沒提供工具。
+- 判定 prompt：工具故障時寫「檢索工具執行失敗，片段不可用；不可據此認定規章沒有相關規定」，真的沒找到才寫「沒有檢索到片段」。
+- `Review.feedback`：工具故障時一律加註（不論 LLM 是否有判定），例如「獨立檢索失敗（工具錯誤：ModuleNotFoundError），本要件未經獨立檢索查證」；部分查詢失敗註明「獨立檢索部分失敗（n/m …）」；沒有工具註明「未提供檢索工具，未做獨立檢索」。
+- 工具故障只加註，不改變程式查核的判定。
+
+驗證：`python -m pytest module_e_check/tests -q` 20 passed（新增 4 個測試）；`run_acceptance --real` 在沒有 sentence-transformers 的環境下，feedback 會顯示 ModuleNotFoundError，不再靜默。
+
+待介面修改提案：feedback 是文字，F 無法可靠地用程式判斷。若小組希望裁決據此調整信心，需在 `CheckOutput` 加欄位（例如 `search_ok: bool = True`），由 F 決定。

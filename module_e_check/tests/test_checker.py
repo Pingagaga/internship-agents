@@ -267,3 +267,73 @@ def test_canon_cite_keeps_canonical_form():
     assert canon_cite("MOE-LAW-COOP-20250623:第6-1條第1項第3款") == "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
     assert canon_cite("MOE-LAW-COOP-20250623:第六條之一第一項第三款") == "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
     assert canon_cite("MOE-FAQ-REVIEW-V3-20231228:Q12") == "MOE-FAQ-REVIEW-V3-20231228:Q12"
+
+
+# ───── 檢索工具故障 vs 真的沒找到 ─────
+def _s2_insurance_claim():
+    return [ClaimSummary(item_id="R_INSURANCE", verdict=Verdict.PASS, cites=["DEPT-IMPL-20141008:第4條"])]
+
+
+def _search_empty(query, k=5):
+    return []
+
+
+def _search_boom(query, k=5):
+    raise RuntimeError("model not loaded")
+
+
+def _with_search(search):
+    t = {"citation_verify": fakes.citation_verify, "rule_check": fakes.rule_check}
+    if search is not None:
+        t["regs_search_full"] = search
+    return t
+
+
+def test_search_error_is_distinguished_from_empty(monkeypatch):
+    _no_llm(monkeypatch)
+    empty = _rev(run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_empty)), "R_INSURANCE")
+    error = _rev(run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_boom)), "R_INSURANCE")
+    missing = _rev(run_checker(_view("S2", _s2_insurance_claim()), _with_search(None)), "R_INSURANCE")
+    assert "獨立檢索" not in empty.feedback
+    assert "獨立檢索失敗" in error.feedback and "RuntimeError" in error.feedback
+    assert "未提供檢索工具" in missing.feedback
+    # 工具故障只加註，不改變程式查核的判定
+    assert (error.verdict, error.agrees, error.error_type) == (empty.verdict, empty.agrees, empty.error_type)
+
+
+def test_search_partial_failure_is_noted(monkeypatch):
+    _no_llm(monkeypatch)
+    calls = {"n": 0}
+
+    def flaky(query, k=5):
+        calls["n"] += 1
+        if calls["n"] % 2 == 0:
+            raise TimeoutError("slow")
+        return fakes.regs_search_full(query, k=k)
+
+    out = run_checker(_view("S2", _s2_insurance_claim()), _with_search(flaky))
+    r = _rev(out, "R_INSURANCE")
+    assert "獨立檢索部分失敗" in r.feedback and out.snippet_ids
+
+
+def test_search_failure_note_kept_when_llm_answers(monkeypatch):
+    fake = ScriptedLLM(
+        {"queries": {"R_INSURANCE": ["實習 保險 費用", "傷害保險 負擔"]}},
+        {"reviews": [{"item_id": "R_INSURANCE", "agrees": False, "verdict": "DISPUTED",
+                      "cites": ["DEPT-IMPL-20141008:第4條"], "error_type": "INCOMPLETE",
+                      "feedback": "需列上位規定", "added_cites": []}]})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    out = run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_boom))
+    r = _rev(out, "R_INSURANCE")
+    assert "獨立檢索失敗" in r.feedback and "需列上位規定" in r.feedback
+    # 判定 prompt 不可把工具故障說成「沒有檢索到片段」
+    assert "檢索工具執行失敗" in fake.prompts[1] and "沒有檢索到片段" not in fake.prompts[1]
+
+
+def test_empty_search_prompt_still_says_no_snippets(monkeypatch):
+    fake = ScriptedLLM(
+        {"queries": {"R_INSURANCE": ["實習 保險 費用", "傷害保險 負擔"]}},
+        {"reviews": []})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    run_checker(_view("S2", _s2_insurance_claim()), _with_search(_search_empty))
+    assert "沒有檢索到片段" in fake.prompts[1] and "檢索工具執行失敗" not in fake.prompts[1]

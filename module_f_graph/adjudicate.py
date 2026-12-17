@@ -1,7 +1,7 @@
 """使用規則與引用查核結果裁決逐要件判定。"""
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -14,8 +14,19 @@ from common.textnorm import parse_cite
 from .citations import clean_cites
 from .confidence import confidence_for
 
+_SEARCH_REVIEW_NOTE = "查核代理未完成獨立檢索，請人工核對引文"
+
 if TYPE_CHECKING:
     from .graph import _State
+
+
+def overall_verdict(item_verdicts: Iterable[Verdict]) -> Verdict:
+    """依規格聚合要件判定，空清單視為證據不足。"""
+    verdicts = set(item_verdicts)
+    for verdict in (Verdict.FAIL, Verdict.DISPUTED, Verdict.INSUFFICIENT):
+        if verdict in verdicts:
+            return verdict
+    return Verdict.PASS if verdicts else Verdict.INSUFFICIENT
 
 
 def _related_versions(left: str, right: str, documents: dict[str, Document]) -> bool:
@@ -224,19 +235,16 @@ def adjudicate(
             verdict, reason = Verdict.DISPUTED, f"{human_reason}，需人工確認"
         if verdict == Verdict.DISPUTED and not retry:
             notes.append(f"{item_id} 轉人工：{human_reason}")
+        if search_ok is not True and _SEARCH_REVIEW_NOTE not in reason:
+            reason = f"{reason}；{_SEARCH_REVIEW_NOTE}" if reason else _SEARCH_REVIEW_NOTE
         items.append(FinalItem(
             item_id=item_id, verdict=verdict, confidence=confidence, cites=cites,
             reason=reason, missing_docs=result.missing_docs, dispute=card,
         ))
 
-    verdicts = {item.verdict for item in items}
-    overall = next(
-        (verdict for verdict in (Verdict.FAIL, Verdict.DISPUTED, Verdict.INSUFFICIENT)
-         if verdict in verdicts),
-        Verdict.PASS if items else Verdict.INSUFFICIENT,
-    )
     report = FinalReport(
-        case_id=state["case"].case_id, overall=overall, preliminary=True, items=items,
+        case_id=state["case"].case_id, overall=overall_verdict(item.verdict for item in items),
+        preliminary=True, items=items,
         missing_docs=list(dict.fromkeys(doc for item in items for doc in item.missing_docs)),
         human_review_items=[item.item_id for item in items if item.verdict == Verdict.DISPUTED],
     )

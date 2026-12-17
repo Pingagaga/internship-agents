@@ -100,7 +100,8 @@ class InteractiveReview:
             return state["final"], state["log"]
 
 
-def _build_graph(case_id, use_fakes, *, interactive: bool):
+def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule_check_enabled=True,
+                 fixture_case: Case | None = None):
     modules = load_modules(use_fakes)
     a, b, c, d, e = (modules[code] for code in "ABCDE")
     config_path = Path(__file__).resolve().parents[1] / "config" / "agents.yaml"
@@ -115,6 +116,8 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
         return {document.doc_id for document in load_documents()}
 
     def preprocess(state):
+        if fixture_case is not None:
+            return {"case": fixture_case.model_copy(deep=True)}
         return {"case": c.case_extract(state["raw_text"], case_id)}
 
     def scope(state):
@@ -128,7 +131,15 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
         return {"conflicts": b.rule_conflict(state["case"], state["applicable_doc_ids"])}
 
     def rules(state):
+        if not rule_check_enabled:
+            return {"rule_results": []}
         return {"rule_results": [b.rule_check(state["case"], item.item_id) for item in state["case"].items]}
+
+    def agent_tools(available, policy):
+        names = policy["tools"]
+        if not rule_check_enabled:
+            names = [name for name in names if name != "rule_check"]
+        return _select(available, names)
 
     def executor(state):
         policy = config["executor"]
@@ -142,7 +153,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
             "regs_search": regs_search,
             "rule_check": b.rule_check,
         }
-        output = d.run_executor(view, _select(available, policy["tools"]))
+        output = d.run_executor(view, agent_tools(available, policy))
         return {"exec_output": output, "exec_snippet_ids": output.snippet_ids}
 
     def checker(state):
@@ -165,7 +176,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
             "rule_check": b.rule_check,
             "citation_verify": b.citation_verify,
         }
-        output = e.run_checker(view, _select(available, policy["tools"]))
+        output = e.run_checker(view, agent_tools(available, policy))
         return {"check_output": output, "check_snippet_ids": output.snippet_ids, "round": view.round}
 
     def adjudicate(state):
@@ -194,7 +205,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
         (scope, "scope_check", ("case",)),
         (resolve, "rule_resolve", ("case",)),
         (conflict, "rule_conflict", ("case", "applicable_doc_ids")),
-        (rules, "rule_check", ("case",)),
+        (rules, "rule_check" if rule_check_enabled else "", ("case",)),
         (executor, "run_executor", ("case", "applicable_doc_ids", "conflicts", "rule_results")),
         (checker, "run_checker", ("case", "exec_output", "dispute_cards")),
         (adjudicate, "rule_precedence、citation_verify", ("round", "exec_output", "check_output")),
@@ -204,6 +215,9 @@ def _build_graph(case_id, use_fakes, *, interactive: bool):
         graph.add_node(node.__name__, log_node(node, tool, inputs))
         graph.add_edge(previous, node.__name__)
         previous = node.__name__
+        if previous == stop_after:
+            graph.add_edge(previous, END)
+            return graph.compile()
     destinations = {"checker": "checker", "finalize": "finalize"}
     if interactive:
         graph.add_node("human_review", log_node(human_review, "interrupt", ("final",)))

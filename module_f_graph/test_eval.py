@@ -1,0 +1,209 @@
+"""驗證消融路由、評測報表與模型呼叫上限。"""
+
+import csv
+import json
+import pytest
+
+from common import llm
+from module_f_graph.eval_reports import complete_token_sum, write_reports
+from module_f_graph.run_eval import NO_RULE_LIVE_BLOCK, Run, _call_budget, _evaluate, run_evaluation
+from stubs import fakes
+
+
+def _csv(path):
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def test_fake_evaluation_runs_distinct_modes_and_writes_reports(tmp_path, monkeypatch):
+    original_executor, original_checker = fakes.run_executor, fakes.run_checker
+    unchecked = []
+    normal_questions = []
+
+    def assert_neutral(view):
+        data = view.model_dump_json()
+        assert view.rule_results == []
+        for leaked in ("80 小時", "80小時", "八十小時", "480", "720 小時"):
+            assert leaked not in data
+
+    def executor(view, tools):
+        if "rule_check" not in tools:
+            unchecked.append("executor")
+            assert_neutral(view)
+        elif view.case.case_id == "N02":
+            normal_questions.append(view.case.items[0].question)
+        return original_executor(view, tools)
+
+    def checker(view, tools):
+        if "rule_check" not in tools:
+            unchecked.append("checker")
+            assert_neutral(view)
+            assert view.round == 1
+        return original_checker(view, tools)
+
+    def unexpected_interrupt(*args):
+        pytest.fail("評測不得暫停")
+
+    monkeypatch.setattr(fakes, "run_executor", executor)
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    monkeypatch.setattr("module_f_graph.graph.interrupt", unexpected_interrupt)
+    path = run_evaluation(output_root=tmp_path, case_ids=["S2", "N02", "D01"])
+    rows = _csv(path / "cases.csv")
+    n02 = {row["mode"]: row for row in rows if row["case_id"] == "N02"}
+    assert len(rows) == 13
+    assert all(row["llm_calls"] == row["input_plus_output_tokens"] == "0" and not row["error"] for row in rows)
+    assert all(row["thoughts_tokens"] == row["provider_total_tokens"] == "" for row in rows)
+    assert all(row["finish_reason"] == row["max_output_tokens"] == "[]" for row in rows)
+    assert n02["baseline"]["simulated_calls"] == "1"
+    assert n02["baseline"]["nodes"] == "retrieve > single_model"
+    assert n02["executor"]["nodes"].endswith(" > executor")
+    assert n02["checker"]["nodes"].endswith(" > executor > checker")
+    assert n02["full"]["nodes"].endswith(" > adjudicate > finalize")
+    assert unchecked == ["executor", "checker"]
+    assert normal_questions and all(q == fakes.load_case("N02").items[0].question for q in normal_questions)
+    assert n02["checker_no_rule"]["checker_hours_per_credit"]
+    assert n02["full"]["overall_ok"] == "True"
+    items = _csv(path / "items.csv")
+    hours = next(row for row in items if row["mode"] == "full" and row["case_id"] == "N02"
+                 and row["item_id"] == "R_HOURS_PER_CREDIT")
+    assert hours["verdict_ok"] == hours["citation_ok"] == "True"
+    assert [row["confidence"] for row in _csv(path / "confidence.csv")] == ["HIGH", "MEDIUM"]
+    assert "N02 關閉 rule_check" in (path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_live_no_rule_stops_before_loading_agents(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("正式盲測必須先解決提示洩漏")
+
+    monkeypatch.setattr("module_f_graph.run_eval._build_graph", unexpected)
+    run = _evaluate(fakes.load_case("N02"), "checker_no_rule", {}, live=True)
+    assert run.error == NO_RULE_LIVE_BLOCK
+    assert run.llm_attempts == 0
+
+
+def test_reports_share_cleaned_checker_citations(tmp_path, monkeypatch):
+    original_checker = fakes.run_checker
+    valid = "SCH-IMPL-20250501:第4點"
+    malformed = "SECRET_TEST_SNIPPET"
+
+    def checker(view, tools):
+        output = original_checker(view, tools)
+        if "rule_check" not in tools:
+            review = next(row for row in output.reviews if row.item_id == "R_HOURS_PER_CREDIT")
+            review.cites = [malformed, valid + malformed]
+            review.added_cites = [f"SCH-IMPL-20250501：第 四 點", f"SCH-IMPL-20250501:{malformed}"]
+        return output
+
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    path = run_evaluation(output_root=tmp_path, case_ids=["N02"])
+    item = next(row for row in _csv(path / "items.csv") if row["mode"] == "checker_no_rule"
+                and row["item_id"] == "R_HOURS_PER_CREDIT")
+    case = next(row for row in _csv(path / "cases.csv") if row["mode"] == "checker_no_rule")
+    assert json.loads(item["actual_cites"]) == json.loads(case["checker_threshold_cites"]) == [valid]
+    assert case["checker_threshold_citation_ok"] == "True"
+    summary = (path / "summary.md").read_text(encoding="utf-8")
+    assert f'查核代理引用：["{valid}"]' in summary and "不含 Gemini 思考 token" in summary
+    for name in ("items.csv", "cases.csv", "summary.md"):
+        assert malformed not in (path / name).read_text(encoding="utf-8-sig")
+
+
+def test_discovery_uses_expected_and_new_fixture(tmp_path):
+    fixture_dir = tmp_path / "fixtures"
+    fixture_dir.mkdir()
+    case = fakes.load_case("N02").model_copy(update={"case_id": "NEW"})
+    (fixture_dir / "case_NEW.json").write_text(case.model_dump_json(), encoding="utf-8")
+    (fixture_dir / "expected.json").write_text(json.dumps({
+        "NEW": {"overall": "FAIL", "items": {"R_HOURS_PER_CREDIT": "FAIL", "R_HOURS_PER_TERM": "PASS"}},
+    }), encoding="utf-8")
+    result = run_evaluation(fixtures=fixture_dir, output_root=tmp_path / "runs")
+    rows = _csv(result / "cases.csv")
+    assert len(rows) == 4 and {row["case_id"] for row in rows} == {"NEW"}
+    assert next(row for row in rows if row["mode"] == "full")["overall_ok"] == "True"
+
+
+def test_calibration_counts_labeled_high_results(tmp_path, monkeypatch):
+    original_checker = fakes.run_checker
+
+    def checker(view, tools):
+        output = original_checker(view, tools)
+        return output.model_copy(update={"search_ok": True})
+
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    result = run_evaluation(output_root=tmp_path, case_ids=["N02"])
+    rows = {row["confidence"]: row for row in _csv(result / "confidence.csv")}
+    assert rows["HIGH"] == dict(confidence="HIGH", correct="2", count="2", accuracy="100.0%")
+    assert rows["MEDIUM"]["count"] == "0"
+
+
+@pytest.mark.parametrize(("metadata", "thoughts", "total", "reason", "cap"), [
+    ({"thoughts_tokens": 7, "total_tokens": 39, "finish_reason": "STOP", "max_output_tokens": 4096},
+     7, 39, "STOP", 4096),
+    ({"thoughts_tokens": 0, "total_tokens": 0, "finish_reason": "MAX_TOKENS", "max_output_tokens": 5},
+     0, 0, "MAX_TOKENS", 5),
+    ({"thoughts_tokens": 3, "total_tokens": None, "finish_reason": None, "max_output_tokens": 4096},
+     3, None, None, 4096),
+    ({}, None, None, None, None),
+])
+def test_baseline_invokes_common_llm_once_and_records_tokens(
+    monkeypatch, tmp_path, metadata, thoughts, total, reason, cap,
+):
+    case = fakes.load_case("N02")
+    prompts = []
+    monkeypatch.setattr(llm, "CALLS", [])
+    monkeypatch.setattr(llm, "_init", lambda: None)
+
+    def model(prompt, **kwargs):
+        llm._init()
+        prompts.append(prompt)
+        llm.CALLS.append({"kind": "fixture", "in": 25, "out": 5, "sec": 0.0, **metadata})
+        return json.dumps([{"item_id": i.item_id, "verdict": "INSUFFICIENT", "cites": []} for i in case.items])
+
+    monkeypatch.setattr(llm, "llm", model)
+    result = _evaluate(case, "baseline", {"A": fakes}, live=True)
+    assert not result.error
+    assert len(prompts) == result.llm_attempts == result.llm_calls == 1
+    assert (result.input_tokens, result.output_tokens) == (25, 5)
+    assert (result.thoughts_tokens, result.provider_total_tokens) == (thoughts, total)
+    assert result.finish_reason == [reason]
+    assert result.max_output_tokens == [cap]
+    write_reports(tmp_path, [result], {"N02": {"items": {}, "overall": "FAIL"}}, live=True)
+    row, = _csv(tmp_path / "cases.csv")
+    assert row["input_tokens"] == "25"
+    assert row["output_tokens"] == "5"
+    assert row["input_plus_output_tokens"] == "30"
+    assert row["thoughts_tokens"] == ("" if thoughts is None else str(thoughts))
+    assert row["provider_total_tokens"] == ("" if total is None else str(total))
+    assert json.loads(row["finish_reason"]) == [reason]
+    assert json.loads(row["max_output_tokens"]) == [cap]
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert f"| N02 | {thoughts if thoughts is not None else '未知'} | " in summary
+    assert f"`{row['finish_reason']}` | `{row['max_output_tokens']}`" in summary
+    for item in case.items:
+        assert item.item_id in prompts[0]
+        assert all(hit.cite in prompts[0] for hit in fakes.regs_search_full(item.question))
+
+
+@pytest.mark.parametrize(("counts", "expected"), [
+    ([0, 0], 0), ([0, 39], 39), ([39, None], None), ([], None),
+])
+def test_token_total_requires_complete_records(counts, expected):
+    assert complete_token_sum(iter(counts)) == expected
+
+
+def test_budget_blocks_attempt_thirteen_before_backend_initialization(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm, "CALLS", [])
+    monkeypatch.setattr(llm, "MAX_CALLS", 300)
+
+    def start_backend():
+        calls.append(None)
+
+    monkeypatch.setattr(llm, "_init", start_backend)
+    result = Run("N02", "full")
+    with _call_budget(12, result):
+        for _ in range(12):
+            llm._init()
+        with pytest.raises(llm.Budget):
+            llm._init()
+    assert result.llm_attempts == len(calls) == 12
+    assert llm._init is start_backend

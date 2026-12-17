@@ -11,6 +11,7 @@ from module_f_graph.graph import InteractiveReview, review_case
 from module_f_graph.loader import load_modules
 from stubs import fakes
 from module_e_check import checker as real_checker, llm_steps
+from module_c_io.render import report_render
 
 
 ALL_FAKES = {"A", "B", "C", "D", "E"}
@@ -169,6 +170,11 @@ def test_first_round_agreement_confidence_requires_successful_search(review_scen
     assert report.human_review_items == []
     assert [view.round for view in views] == [1]
     assert [entry.note for entry in log if entry.node == "adjudicate"] == [note or ""]
+    warning = "查核代理未完成獨立檢索，請人工核對引文"
+    assert report.items[0].reason == (
+        "EXEC_PRIVATE_REASON" if search_ok is True else f"EXEC_PRIVATE_REASON；{warning}"
+    )
+    assert (warning in report_render(report, views[0].case)) is (search_ok is not True)
 
 
 @pytest.mark.parametrize(("article", "verdict", "confidence"), [
@@ -214,6 +220,8 @@ def test_second_round_uses_only_checker_and_dispute_cards(review_scenario, secon
     assert len(notes) == 2 and "檢索工具故障" not in notes[0]
     assert ("檢索工具故障" in notes[1]) is (second_search_ok is False)
     assert ("狀態未知" in notes[1]) is (second_search_ok is None)
+    warning = "查核代理未完成獨立檢索，請人工核對引文"
+    assert (warning in report.items[0].reason) is (second_search_ok is not True)
     assert [view.round for view in views] == [1, 2]
     assert views[0].dispute_cards == []
     assert views[1].exec_claims == views[0].exec_claims

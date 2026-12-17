@@ -131,3 +131,14 @@ F 依此調整裁決與信心等級，檢索失敗或未確認時不輸出 HIGH�
 - LLM 無法呼叫時，feedback 改為「未執行 LLM 查核（僅程式查核；LLM 錯誤：<例外類型與訊息>）」，最多 120 字。
 - 新增 4 個測試；E 測試 29 passed。修改後 LLM 是否改判 FAIL，需有金鑰時重跑消融項確認。
 
+## 2026-12-17：無規則消融改用 F 的中性要件說明
+
+F 的無規則模式把 `CaseItem.question` 改為中性說明（R_HOURS_PER_CREDIT「請查核每學分實習時數上限」、R_HOURS_PER_TERM「請查核單學期實習總時數上限」），經 `CheckView.case.items` 傳給 E，不改 common。原本 `item_desc()` 優先用 `ITEM_CATALOG` 的 desc（「每一學分實習時數至多 80 小時」），會把固定門檻答案帶進查詢生成、備援查詢與判定提示。
+
+修改（只改 `module_e_check/`）：
+
+- `item_desc(case, item_id, prefer_question)`：沒有 rule_check（無規則消融）時優先用 `CaseItem.question`，question 為空才退回 desc；有 rule_check 的一般 full 模式維持用 `ITEM_CATALOG`。
+- 結果存在 `ItemFinding.desc`，查詢生成、備援查詢、判定提示三處都改用它。
+- `tests/run_acceptance.py` 的消融項比照 F 的無規則模式改用中性說明。
+- 新增 3 個測試（兩個提示與備援查詢都不含「80 小時」「720 小時」；full 模式仍用 catalog 說明）；E 測試 32 passed。
+

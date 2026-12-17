@@ -19,17 +19,36 @@ BACKEND = os.environ.get("LLM_BACKEND", "aistudio")      # "aistudio" | "local"
 MODEL_ID = os.environ.get("LLM_MODEL", "gemini-3.6-flash")
 MAX_CALLS = int(os.environ.get("LLM_MAX_CALLS", "300"))  # 預算斷路器
 
-CALLS: list[dict] = []   # 每次呼叫的紀錄：kind、in/out token、秒數
+CALLS: list[dict] = []   # 呼叫類型、耗時、token 用量與停止原因
 
 
 class Budget(Exception):
     pass
 
 
-def _record(kind: str, n_in: int, n_out: int, sec: float) -> None:
+def _record(
+    kind: str,
+    n_in: int,
+    n_out: int,
+    sec: float,
+    *,
+    total_tokens: int | None = None,
+    thoughts_tokens: int | None = None,
+    finish_reason: str | None = None,
+    max_output_tokens: int | None = None,
+) -> None:
     if len(CALLS) >= MAX_CALLS:
         raise Budget(f"已達呼叫上限 {MAX_CALLS} 次，請檢查是否有迴圈，或調高 LLM_MAX_CALLS。")
-    CALLS.append({"kind": kind, "in": n_in, "out": n_out, "sec": sec})
+    CALLS.append({
+        "kind": kind,
+        "in": n_in,
+        "out": n_out,
+        "sec": sec,
+        "total_tokens": total_tokens,
+        "thoughts_tokens": thoughts_tokens,
+        "finish_reason": finish_reason,
+        "max_output_tokens": max_output_tokens,
+    })
 
 
 def _get_key() -> str:
@@ -79,8 +98,18 @@ def llm(prompt: str, kind: str = "其他", max_new_tokens: int = 1024, json_mode
             response_mime_type="application/json" if json_mode else "text/plain")
         r = _client.models.generate_content(model=MODEL_ID, contents=prompt, config=cfg)
         u = getattr(r, "usage_metadata", None)
-        _record(kind, getattr(u, "prompt_token_count", 0) or 0,
-                getattr(u, "candidates_token_count", 0) or 0, time.time() - t0)
+        candidates = getattr(r, "candidates", None)
+        reason = getattr(candidates[0], "finish_reason", None) if candidates else None
+        _record(
+            kind,
+            getattr(u, "prompt_token_count", 0) or 0,
+            getattr(u, "candidates_token_count", 0) or 0,
+            time.time() - t0,
+            total_tokens=getattr(u, "total_token_count", None),
+            thoughts_tokens=getattr(u, "thoughts_token_count", None),
+            finish_reason=str(getattr(reason, "value", reason)) if reason is not None else None,
+            max_output_tokens=max_new_tokens,
+        )
         return (r.text or "").strip()
     import torch
     msgs = [{"role": "user", "content": prompt}]
@@ -90,7 +119,8 @@ def llm(prompt: str, kind: str = "其他", max_new_tokens: int = 1024, json_mode
         out = _model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
                               pad_token_id=_tok.eos_token_id)
     n_in = enc["input_ids"].shape[1]
-    _record(kind, n_in, len(out[0]) - n_in, time.time() - t0)
+    _record(kind, n_in, len(out[0]) - n_in, time.time() - t0,
+            max_output_tokens=max_new_tokens)
     return _tok.decode(out[0][n_in:], skip_special_tokens=True).strip()
 
 

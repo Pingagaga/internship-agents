@@ -37,7 +37,21 @@ python -m module_e_check.tests.run_acceptance --real             # A、B 完成�
 | `pytest tests/test_contracts.py -k "test_E or isolation"` | ✅ 3 passed，沒有 skip |
 | `pytest tests/test_contracts.py --fakes` | ✅ 15 passed |
 
-待補：有金鑰後用 fakes 再跑一次；A、B 完成後用 `--real` 再跑一次。照實把結果補在這裡。
+### 2026-12-17，工具：真模組（`--real`），有 GOOGLE_API_KEY
+
+指令：`python -m module_e_check.tests.run_acceptance --real`。A 的檢索使用 BAAI/bge-m3，LLM 使用 Gemini；每項 LLM 呼叫 2 次（產生查詢 1 次、判定 1 次），符合每輪上限。
+
+| 驗收項目 | 結果 |
+| --- | --- |
+| N02 錯誤主張（R_HOURS_PER_CREDIT 判 PASS、只引第 4 點） | ✅ agrees=False、verdict=FAIL、error_type=WRONG_VALUE；規則程式重算 600 > 80 × 6 = 480，LLM 判定一致。檢索 6 個片段，其中 `SCH-IMPL-20250501#4` 為正確條文，其餘多為契約範本。 |
+| 消融：拿掉 rule_check | ✅ agrees=False、verdict=FAIL、error_type=WRONG_VALUE。獨立檢索撈到 `SCH-IMPL-20250501#4`（每學分八十小時），LLM 自行計算 600 ÷ 6 = 100 > 80 判 FAIL。**沒有規則程式時，查核代理靠獨立檢索＋LLM 仍能抓到錯誤**（fakes 時此項為 PASS，未抓到）。 |
+| S2：只引 DEPT-IMPL-20141008:第4條 判 PASS | ✅ verdict=DISPUTED、error_type=INCOMPLETE、added_cites=[SCH-IMPL-20250501:第9點第1款]，兩邊條號都列；LLM 說明系級與校級對保險負擔衝突。 |
+
+觀察：S2 獨立檢索的 30 個片段中**沒有** `SCH-IMPL-20250501#9`（校級保險）與 `DEPT-IMPL-20141008#4`（系級保險），多為契約範本與手冊；本項判對是靠衝突清單與條號查核，不是靠檢索。與 A 的檢索評測一致（向量檢索對保險、時數類條文排名偏後），可作為是否加入 BM25＋RRF 的佐證。
+
+可忽略的訊息：google-genai 的 AFC 提醒、未設定 HF_TOKEN 的 Hugging Face 下載提醒，皆不影響結果。
+
+待補：有金鑰時用 fakes（不加 `--real`）再跑一次。
 
 ## 介面修改提案（請拿到群組討論，由 F 修改）
 

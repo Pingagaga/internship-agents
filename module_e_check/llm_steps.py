@@ -86,7 +86,7 @@ def _card_line(card: Optional[DisputeCard]) -> str:
 
 def _claim_line(f: ItemFinding, case: Case) -> str:
     c = f.claim
-    head = f"- {f.item_id}（{f.item_type.value}）：{item_desc(case, f.item_id)}"
+    head = f"- {f.item_id}（{f.item_type.value}）：{f.desc or item_desc(case, f.item_id)}"
     if c is None:
         return head + "｜執行代理判定：無"
     return head + f"｜執行代理判定：{c.verdict.value}｜條號：{'、'.join(c.cites) or '無'}"
@@ -94,9 +94,9 @@ def _claim_line(f: ItemFinding, case: Case) -> str:
 
 # ───────── 第二層 c：獨立檢索 ─────────
 
-def fallback_queries(case: Case, item_id: str, diff: Optional[str]) -> list[str]:
-    """程式產生的查詢（LLM 不可用或沒給查詢時補上）。"""
-    d = item_desc(case, item_id)
+def fallback_queries(case: Case, item_id: str, diff: Optional[str], desc: str = "") -> list[str]:
+    """程式產生的查詢（LLM 不可用或沒給查詢時補上）。desc 為 ItemFinding.desc（無規則消融時是中性說明）。"""
+    d = desc or item_desc(case, item_id)
     return [d, f"{d} {FALLBACK_QUERY_SUFFIX.get(diff, FALLBACK_QUERY_SUFFIX[None])}"]
 
 
@@ -120,7 +120,7 @@ def make_queries(view: CheckView, targets: list[str], findings: dict[str, ItemFi
     for i in targets:
         diff = cards[i].diff_type.value if i in cards else None
         qs = [str(q).strip() for q in (llm_q.get(i) or []) if str(q).strip()][:QUERIES_PER_ITEM]
-        for q in fallback_queries(view.case, i, diff):
+        for q in fallback_queries(view.case, i, diff, findings[i].desc if i in findings else ""):
             if len(qs) >= QUERIES_PER_ITEM:
                 break
             if q not in qs:

@@ -430,3 +430,54 @@ def test_llm_error_reason_on_judge_call(monkeypatch):
     monkeypatch.setattr(llm_steps, "llm", fail_second)
     out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
     assert "503 UNAVAILABLE" in _rev(out, "R_HOURS_PER_CREDIT").feedback
+
+
+# ───── 無規則消融：用 F 給的中性 CaseItem.question，不帶入固定門檻答案 ─────
+_NEUTRAL_Q = {"R_HOURS_PER_CREDIT": "請查核每學分實習時數上限",
+              "R_HOURS_PER_TERM": "請查核單學期實習總時數上限"}
+
+
+def _neutral_n02_view():
+    """模擬 F 的無規則模式：CaseItem.question 改為中性說明、不給 rule_results。"""
+    v = _view("N02", _n02_wrong_claims())
+    items = [it.model_copy(update={"question": _NEUTRAL_Q[it.item_id]}) for it in v.case.items]
+    return v.model_copy(update={"case": v.case.model_copy(update={"items": items}), "rule_results": []})
+
+
+def _leaks_threshold(text: str) -> bool:
+    return any(x in text for x in ("80 小時", "80小時", "720 小時", "720小時", "至多 80", "不超過 720"))
+
+
+def test_ablation_prompts_use_neutral_question(monkeypatch):
+    fake = _n02_ablation_fake_llm()
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    run_checker(_neutral_n02_view(), _tools(with_rule_check=False))
+    query_prompt, judge_prompt = fake.prompts
+    for p in (query_prompt, judge_prompt):
+        assert "請查核每學分實習時數上限" in p and "請查核單學期實習總時數上限" in p
+    assert not _leaks_threshold(query_prompt)
+    # 判定 prompt 的「條號查核」區塊會附條文摘錄（那是證據），只檢查要件說明那幾行
+    claim_lines = [l for l in judge_prompt.splitlines() if l.startswith("- R_HOURS_")]
+    assert claim_lines and not any(_leaks_threshold(l) for l in claim_lines)
+
+
+def test_ablation_fallback_queries_use_neutral_question(monkeypatch):
+    _no_llm(monkeypatch)
+    seen = []
+
+    def recording(query, k=5):
+        seen.append(query)
+        return fakes.regs_search_full(query, k=k)
+
+    tools = _tools(with_rule_check=False) | {"regs_search_full": recording}
+    run_checker(_neutral_n02_view(), tools)
+    assert seen and not any(_leaks_threshold(q) for q in seen)
+    assert any("請查核每學分實習時數上限" in q for q in seen)
+
+
+def test_full_mode_keeps_catalog_description(monkeypatch):
+    """一般 full 模式（有 rule_check）維持原本行為：用 ITEM_CATALOG 的說明。"""
+    fake = _n02_ablation_fake_llm()
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    run_checker(_neutral_n02_view(), _tools())
+    assert "每一學分實習時數至多 80 小時" in fake.prompts[0]

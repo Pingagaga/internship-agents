@@ -92,6 +92,7 @@ class ItemFinding:
     valid_cites: list[str] = field(default_factory=list)  # 執行代理條號中存在且非 amended 的
     rule: Optional[RuleCheckResult] = None                # 本輪自己呼叫 rule_check 的結果
     rule_verdict: Optional[Verdict] = None                 # rule_check 算出的 PASS／FAIL
+    desc: str = ""                                         # 給查詢與判定提示的要件說明（見 item_desc）
     conflicts: list[Conflict] = field(default_factory=list)
     conflict_missing: list[str] = field(default_factory=list)  # 衝突條號中執行代理沒引用的
     force_disputed: bool = False                           # 系級與上位衝突 → 必須 DISPUTED
@@ -122,15 +123,20 @@ def item_type_of(case: Case, item_id: str) -> ItemType:
     return meta["type"] if meta else ItemType.RULE_TEXT
 
 
-def item_desc(case: Case, item_id: str) -> str:
-    """要件說明：ITEM_CATALOG 的 desc，沒有就用案件 items 的 question。"""
+def item_desc(case: Case, item_id: str, prefer_question: bool = False) -> str:
+    """要件說明。
+
+    一般模式：ITEM_CATALOG 的 desc，沒有就用案件 items 的 question。
+    prefer_question=True（無規則消融：沒有 rule_check）：優先用 F 給的中性 CaseItem.question，
+    避免 ITEM_CATALOG 中「至多 80 小時」這類固定門檻答案帶進查詢與判定提示；question 為空才退回 desc。
+    """
+    question = next((it.question for it in case.items if it.item_id == item_id and it.question.strip()), "")
+    if prefer_question and question:
+        return question
     meta = ITEM_CATALOG.get(item_id)
     if meta:
         return meta["desc"]
-    for it in case.items:
-        if it.item_id == item_id:
-            return it.question
-    return item_id
+    return question or item_id
 
 
 def is_dept_vs_upper(conflict: Conflict, verify: CiteVerifier) -> bool:
@@ -147,7 +153,8 @@ def check_item(case: Case, item_id: str, claim: Optional[ClaimSummary], conflict
     rule_check 為 None（消融實驗拿掉工具）時跳過數值查核，不改用 view.rule_results。
     """
     f = ItemFinding(item_id=item_id, item_type=item_type_of(case, item_id), claim=claim,
-                    conflicts=[c for c in conflicts if item_id in c.item_ids])
+                    conflicts=[c for c in conflicts if item_id in c.item_ids],
+                    desc=item_desc(case, item_id, prefer_question=rule_check is None))
     cites = [canon_cite(c) for c in (claim.cites if claim else [])]
 
     # ── 第一層：完整性 ──

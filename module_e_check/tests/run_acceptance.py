@@ -61,7 +61,11 @@ def main(real: bool) -> None:
 
     llm_mod.reset_calls()
     t = _tools(real, with_rule_check=False)
-    out = run_checker(_view("N02", n02, t), t)
+    # 比照 F 的無規則模式：CaseItem.question 改為中性說明（不含固定門檻答案）
+    v = _view("N02", n02, t)
+    neutral = {"R_HOURS_PER_CREDIT": "請查核每學分實習時數上限", "R_HOURS_PER_TERM": "請查核單學期實習總時數上限"}
+    items = [it.model_copy(update={"question": neutral.get(it.item_id, it.question)}) for it in v.case.items]
+    out = run_checker(v.model_copy(update={"case": v.case.model_copy(update={"items": items})}), t)
     _show("2. 消融：同一題拿掉 rule_check", out, "R_HOURS_PER_CREDIT")
     if real:
         from module_a_corpus.retriever import load_chunks

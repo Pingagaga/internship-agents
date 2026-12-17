@@ -117,11 +117,11 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     cards = {d.item_id: d for d in view.dispute_cards} if view.round >= 2 else {}
 
     # 第二層 c：獨立檢索（LLM 產查詢；LLM 不可用時改用程式查詢，檢索照做）
-    llm_ok, notes = True, []
+    llm_ok, notes, llm_err = True, [], ""
     try:
         queries, qnote = make_queries(view, targets, findings, cards, use_llm=True)
-    except LLMDown:
-        llm_ok = False
+    except LLMDown as e:
+        llm_ok, llm_err = False, str(e)
         queries, qnote = make_queries(view, targets, findings, cards, use_llm=False)
     if qnote:
         notes.append(qnote)
@@ -133,10 +133,13 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     if llm_ok:
         try:
             judged = judge(view, targets, findings, cards, search, verify)
-        except LLMDown:
-            llm_ok = False
+        except LLMDown as e:
+            llm_ok, llm_err = False, str(e)
     if not llm_ok:
-        notes.append("未執行 LLM 查核（僅程式查核）")
+        # 保留錯誤原因（例如 429 限流、503 忙線），方便判斷是暫時性還是設定問題
+        reason = " ".join(llm_err.split())[:120]
+        notes.append(f"未執行 LLM 查核（僅程式查核；LLM 錯誤：{reason}）" if reason
+                     else "未執行 LLM 查核（僅程式查核）")
     elif judged is None:
         notes.append("LLM 判定輸出無法解析（僅程式查核）")
         judged = {}

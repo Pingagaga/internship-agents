@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from common.contracts import Case, CheckView, DisputeCard, SearchHit
+from common.contracts import Case, CheckView, DisputeCard, ItemType, SearchHit
 from common.llm import Budget, llm
 
 from .program_checks import CiteVerifier, ItemFinding, canon_cite, item_desc
@@ -231,9 +231,13 @@ def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
     prog_lines = []
     for i in targets:
         f = findings[i]
-        parts = list(f.notes) or ["程式查核未發現問題"]
+        parts = list(f.notes) or ["條號與完整性查核未發現問題"]
         if f.rule is not None and f.rule.formula:
             parts.append(f"規則程式計算：{f.rule.formula}（{f.rule_verdict.value if f.rule_verdict else '無法判定'}）")
+        if f.item_type == ItemType.THRESHOLD and f.rule_verdict is None:
+            # 消融實驗拿掉 rule_check 時，不可讓模型以為數值已被程式核對過
+            parts.append("未執行數值查核（規則程式不可用或無法判定）：請從片段找出門檻數值，"
+                         "與案件數值實際計算後再判定，不可因上述查核未發現問題就同意")
         if f.force_disputed:
             parts.append("此要件在衝突清單上，且為系級與上位規定衝突")
         prog_lines.append(f"- {i}：" + "；".join(parts))

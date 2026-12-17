@@ -111,3 +111,23 @@ python -m module_e_check.tests.run_acceptance --real             # A、B 完成�
 | `None` | 未提供檢索工具，或本輪沒有要檢索的要件 |
 
 F 依此調整裁決與信心等級，檢索失敗或未確認時不輸出 HIGH。E 測試 25 passed（新增 5 個 search_ok 測試）。
+
+## 2026-12-17：消融時判定 prompt 誤導 LLM；保留 LLM 錯誤原因
+
+用 fakes＋金鑰跑驗收兩次（`python -m module_e_check.tests.run_acceptance`）：
+
+| 項目 | 第一次 | 第二次 |
+| --- | --- | --- |
+| N02 錯誤主張 | LLM 1 次（查詢無法解析、判定呼叫失敗）→ 程式判 FAIL ✅ | LLM 0 次（呼叫失敗）→ 程式判 FAIL ✅ |
+| 消融：拿掉 rule_check | LLM 2 次，判 PASS ❌ | LLM 2 次，判 PASS ❌ |
+| S2 保險 | LLM 1 次 → 程式判 DISPUTED ✅ | LLM 2 次 → DISPUTED ✅ |
+
+- LLM 呼叫失敗是偶發的（兩次失敗的項目不同），E 皆正確退回程式查核；但 feedback 原本只寫「未執行 LLM 查核」，看不出原因。
+- 消融項兩次都判 PASS：拿掉 rule_check 時沒有數值查核，判定 prompt 卻寫「程式查核未發現問題」，LLM 據此同意（feedback：「符合……與程式查核結果」）。真模組那次判對，不能依賴。
+
+修改（只改 `module_e_check/`）：
+
+- 判定 prompt：沒有任何發現時改寫「條號與完整性查核未發現問題」；THRESHOLD 題沒有規則程式結果時，加註「未執行數值查核……請從片段找出門檻數值，與案件數值實際計算後再判定」。
+- LLM 無法呼叫時，feedback 改為「未執行 LLM 查核（僅程式查核；LLM 錯誤：<例外類型與訊息>）」，最多 120 字。
+- 新增 4 個測試；E 測試 29 passed。修改後 LLM 是否改判 FAIL，需有金鑰時重跑消融項確認。
+

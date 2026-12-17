@@ -383,3 +383,50 @@ def test_search_ok_none_when_nothing_to_search(monkeypatch):
     view = view.model_copy(update={"case": view.case.model_copy(update={"items": []})})
     out = run_checker(view, _with_search(counting))
     assert calls["n"] == 0 and out.search_ok is None
+
+
+# ───── 消融時判定 prompt 不可暗示數值已查核；LLM 錯誤原因要留下 ─────
+def _n02_ablation_fake_llm():
+    return ScriptedLLM(
+        {"queries": {"R_HOURS_PER_CREDIT": ["每學分 時數 上限", "每學分 八十小時"],
+                     "R_HOURS_PER_TERM": ["單一學期 時數", "七百二十小時"]}},
+        {"reviews": []})
+
+
+def test_judge_prompt_flags_missing_numeric_check(monkeypatch):
+    fake = _n02_ablation_fake_llm()
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    run_checker(_view("N02", _n02_wrong_claims()), _tools(with_rule_check=False))
+    judge_prompt = fake.prompts[1]
+    assert "未執行數值查核" in judge_prompt
+    assert "程式查核未發現問題" not in judge_prompt
+
+
+def test_judge_prompt_no_flag_when_rule_check_ran(monkeypatch):
+    fake = _n02_ablation_fake_llm()
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert "未執行數值查核" not in fake.prompts[1]
+    assert "規則程式計算" in fake.prompts[1]
+
+
+def test_llm_error_reason_kept_in_feedback(monkeypatch):
+    def rate_limited(*a, **kw):
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+    monkeypatch.setattr(llm_steps, "llm", rate_limited)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    fb = _rev(out, "R_HOURS_PER_CREDIT").feedback
+    assert "未執行 LLM 查核（僅程式查核" in fb and "429 RESOURCE_EXHAUSTED" in fb
+
+
+def test_llm_error_reason_on_judge_call(monkeypatch):
+    calls = {"n": 0}
+
+    def fail_second(prompt, kind="", max_new_tokens=1024, json_mode=False):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _json.dumps({"queries": {"R_HOURS_PER_CREDIT": ["a", "b"], "R_HOURS_PER_TERM": ["c", "d"]}})
+        raise RuntimeError("503 UNAVAILABLE")
+    monkeypatch.setattr(llm_steps, "llm", fail_second)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert "503 UNAVAILABLE" in _rev(out, "R_HOURS_PER_CREDIT").feedback

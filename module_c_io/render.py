@@ -10,6 +10,16 @@ from stubs import fakes
 VERDICTS = {"PASS": "符合", "FAIL": "不符合", "INSUFFICIENT": "證據不足（待補件）", "DISPUTED": "有爭議（需人工確認）"}
 CONFIDENCES = {"HIGH": "高", "MEDIUM": "中", "LOW": "低"}
 DOCS = {"CONTRACT": "實習合約", "INSURANCE_PROOF": "投保證明", "INTERN_PLAN": "實習計畫", "ORG_APPLICATION": "廠商申請表", "PARENT_CONSENT": "家長同意書", "OTHER": "其他文件"}
+FIELDS = {
+    "dept": "系所", "program": "學制", "grade": "年級",
+    "admission_year": "入學學年", "is_foreign": "是否為境外生",
+    "course_type": "實習課別", "academic_year": "實習學年",
+    "semester": "實習學期", "credits": "實習學分", "hours": "實習總時數",
+    "weeks": "實習週數", "days_per_week": "每週實習天數",
+    "hours_per_day": "每日實習時數", "hours_per_week": "每週實習時數",
+    "org_name": "實習機構名稱", "employment": "契約類型",
+    "job_description": "實習工作內容", "facts": "實習相關事實",
+}
 DIFFS = {"ARTICLE": "引用條號不同", "VERSION": "引用版本不同", "VALUE": "數值不同", "FACT": "事實解讀不同"}
 EMPLOYMENT = {"employment": "僱傭型", "non_employment": "非僱傭型", "unknown": "未提供／待確認"}
 
@@ -54,6 +64,27 @@ def _quantity(value, unit):
     return "未提供" if value is None else f"{value:g} {unit}"
 
 
+def _field_name(code: str) -> str:
+    """將 F 回傳的案件欄位名稱轉成學生可讀的中文。"""
+    key = code.removeprefix("student.").removeprefix("internship.")
+    return FIELDS.get(key, f"其他欄位（{code}，請確認）")
+
+
+# 僅翻譯完整的欄位代碼，避免 hours 被誤套到 hours_per_week 或其他單字。
+_FIELD_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:student\.|internship\.)?(?:"
+    + "|".join(re.escape(key) for key in sorted(FIELDS, key=len, reverse=True))
+    + r")(?![A-Za-z0-9_])"
+)
+
+
+def _reason(value):
+    """只在畫面顯示時翻譯欄位代碼，原始 FinalReport 不變。"""
+    if value is None:
+        return _text(value)
+    return _text(_FIELD_TOKEN.sub(lambda m: _field_name(m.group()), str(value)))
+
+
 def report_render(report: FinalReport, case: Case) -> str:
     """回傳 Markdown 審查報告（含待補件清單、轉人工項目）。"""
     if report.case_id != case.case_id:
@@ -79,16 +110,22 @@ def report_render(report: FinalReport, case: Case) -> str:
     ]
     for item in report.items:
         cells = [_item_name(item.item_id), VERDICTS[item.verdict.value],
-                 CONFIDENCES[item.confidence.value], _cites(item.cites, names), _text(item.reason)]
+                 CONFIDENCES[item.confidence.value], _cites(item.cites, names), _reason(item.reason)]
         lines.append("| " + " | ".join(cells) + " |")
     if not report.items:
         lines.append("| 無審查結果 | — | — | — | — |")
 
     lines.extend(["", "## 待補件清單", ""])
-    if report.missing_docs:
-        for code in dict.fromkeys(report.missing_docs):
-            lines.append(f"- {_text(DOCS.get(code, code))}")
-    else:
+    missing_docs = dict.fromkeys(report.missing_docs)
+    # 舊版 FinalReport 沒有 missing_fields；新版由 F 提供，不由 C 推測。
+    missing_fields = getattr(report, "missing_fields", [])
+    doc_names = dict.fromkeys(_text(DOCS.get(code, code)) for code in missing_docs)
+    field_names = dict.fromkeys(_text(_field_name(code)) for code in missing_fields)
+    if doc_names:
+        lines.append("- 缺少文件：" + "、".join(doc_names))
+    if field_names:
+        lines.append("- 缺少資料：" + "、".join(field_names))
+    if not doc_names and not field_names:
         lines.append("無")
 
     lines.extend(["", "## 需人工確認", ""])
@@ -111,7 +148,7 @@ def report_render(report: FinalReport, case: Case) -> str:
             ])
         else:
             lines.append("- 未提供雙方爭點卡，請人工確認判定依據。")
-        lines.append(f"- 需要確認：{_text(item.reason)}")
+        lines.append(f"- 需要確認：{_reason(item.reason)}")
         if item.missing_docs:
             lines.append("- 相關待補件：" + "、".join(_text(DOCS.get(code, code)) for code in item.missing_docs))
         lines.append("")

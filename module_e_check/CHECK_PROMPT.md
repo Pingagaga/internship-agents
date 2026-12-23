@@ -126,7 +126,8 @@ LLM 的輸出不會直接成為 Review，而是和程式查核結果合併（`ch
 - THRESHOLD 題有 `rule_check` 結果 → verdict 以規則程式為準（例：N02 每學分時數，LLM 說 PASS 也會改成 FAIL）。
 - 衝突清單上、且兩邊是「系級 vs 上位」（由 `citation_verify` 回報的層級判斷）→ verdict 一律 DISPUTED，
   兩邊條號都放進 cites，執行代理沒引用的那邊放進 added_cites。
-- 其他要件採 LLM 的 verdict；LLM 沒輸出或輸出無法解析 → 用程式判定（沿用執行代理判定；沒有有效條號 → INSUFFICIENT）。
+- 其他要件採 LLM 的 verdict；LLM 沒輸出或輸出無法解析 → 用程式判定（沿用執行代理判定；沒有有效條號 → INSUFFICIENT），
+  並標 `judged=False`。這不算查過：裁決不採用這種「一致」，須靠代理判讀的要件一律轉人工。
   第二輪例外：保留爭點卡上一輪的查核判定，`agrees=False`，由 F 轉人工，不沿用執行代理的判定。
 - error_type：程式查到的錯誤優先，順序 WRONG_ARTICLE > WRONG_VALUE > OUTDATED_ARTICLE > INCOMPLETE；
   程式沒查到錯誤才用 LLM 給的。其餘錯誤寫在 feedback。

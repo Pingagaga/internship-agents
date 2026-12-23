@@ -254,7 +254,8 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     feedback = scrub("；".join(p for p in fb_parts if p)) or ("同意執行代理的判定" if agrees else "")
     return Review(item_id=f.item_id, agrees=agrees, verdict=verdict, cites=cites,
                   error_type=err, feedback=feedback, added_cites=added,
-                  open_facts=open_facts(f, llm_item, facts) if llm_item else [])
+                  open_facts=open_facts(f, llm_item, facts) if llm_item else [],
+                  judged=llm_verdict is not None)
 
 
 def _label_queries(view: CheckView, queries: dict[str, list[str]], findings: dict[str, ItemFinding],

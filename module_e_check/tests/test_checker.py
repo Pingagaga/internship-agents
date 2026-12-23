@@ -432,6 +432,36 @@ def test_llm_error_reason_on_judge_call(monkeypatch):
     assert "503 UNAVAILABLE" in _rev(out, "R_HOURS_PER_CREDIT").feedback
 
 
+@pytest.mark.parametrize("reply", ["error", "not_json", "item_missing", "bad_verdict"])
+def test_judged_false_when_model_gives_no_verdict(monkeypatch, reply):
+    """模型呼叫失敗、輸出無法解析、漏掉要件或判定代碼無效，都不能算已查核。"""
+    calls = {"n": 0}
+
+    def fake(prompt, kind="", max_new_tokens=1024, json_mode=False):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _json.dumps({"queries": {"R_HOURS_PER_CREDIT": ["a", "b"], "R_HOURS_PER_TERM": ["c", "d"]}})
+        if reply == "error":
+            raise RuntimeError("503 UNAVAILABLE")
+        if reply == "not_json":
+            return "不是 JSON"
+        first = {"item_id": "R_HOURS_PER_CREDIT", "verdict": "UNKNOWN" if reply == "bad_verdict" else "FAIL"}
+        return _json.dumps({"reviews": [first] if reply == "bad_verdict" else []})
+
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert _rev(out, "R_HOURS_PER_CREDIT").judged is False
+
+
+def test_judged_true_when_model_answers(monkeypatch):
+    monkeypatch.setattr(llm_steps, "llm", ScriptedLLM(
+        {"queries": {"R_HOURS_PER_CREDIT": ["a", "b"], "R_HOURS_PER_TERM": ["c", "d"]}},
+        {"reviews": [{"item_id": "R_HOURS_PER_CREDIT", "verdict": "FAIL", "agrees": False}]}))
+    out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
+    assert _rev(out, "R_HOURS_PER_CREDIT").judged is True
+    assert _rev(out, "R_HOURS_PER_TERM").judged is False
+
+
 # ───── 無規則消融：用 F 給的中性 CaseItem.question，不帶入固定門檻答案 ─────
 _NEUTRAL_Q = {"R_HOURS_PER_CREDIT": "請查核每學分實習時數上限",
               "R_HOURS_PER_TERM": "請查核單學期實習總時數上限"}

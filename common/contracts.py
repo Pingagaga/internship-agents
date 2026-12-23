@@ -247,6 +247,7 @@ class Review(BaseModel):
     feedback: str = ""                     # 給裁決的一句話說明
     added_cites: list[str] = []            # 查核代理補上、執行代理沒引用的條號
     open_facts: list[str] = []             # 查核代理認為不符或待確認的案件事實，第二輪必須回應
+    judged: bool = True                    # 查核模型有沒有給出判定；False＝只做了程式查核，判定沿用執行代理，不能當成查過
 
 
 class CheckQuery(BaseModel):

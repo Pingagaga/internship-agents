@@ -11,7 +11,7 @@ from common.contracts import Conflict
 from module_c_io import preprocess
 from module_f_graph.eval_reports import complete_token_sum, write_reports
 from module_f_graph.graph import _build_graph, _initial_state, review_case
-from module_f_graph.run_eval import NO_RULE_LIVE_BLOCK, Run, _call_budget, _evaluate, run_evaluation
+from module_f_graph.run_eval import Run, _call_budget, _evaluate, run_evaluation
 from stubs import fakes
 
 
@@ -103,13 +103,30 @@ def test_formal_comparison_shares_c_output_without_skipping_standalone_extractio
 
     executor, checker = fakes.run_executor, fakes.run_checker
     observed = []
+    ablation_agents = []
+
+    def observe(view, tools, agent):
+        if "rule_check" in tools:
+            observed.append(view.case.model_dump())
+            return
+        ablation_agents.append(agent)
+        assert [item.item_id for item in view.case.items] == ids
+        assert (view.case.internship.credits, view.case.internship.hours) == (6, 600)
+        assert not view.rule_results and not view.conflicts
+        assert not any(marker in view.model_dump_json() for marker in (
+            "80 小時", "720 小時", "八十小時", "七百二十小時", "480", "600 >",
+        ))
 
     def run_executor(view, tools):
-        observed.append(view.case.model_dump())
+        observe(view, tools, "executor")
         return executor(view, tools)
 
     def run_checker(view, tools):
-        observed.append(view.case.model_dump())
+        observe(view, tools, "checker")
+        if "rule_check" not in tools:
+            assert set(tools) == {"regs_search_full", "citation_verify"}
+            assert all(set(claim.model_dump()) == {"item_id", "verdict", "cites"}
+                       for claim in view.exec_claims)
         return checker(view, tools)
 
     extract = Mock(side_effect=extract)
@@ -130,9 +147,11 @@ def test_formal_comparison_shares_c_output_without_skipping_standalone_extractio
     assert all(json.loads(row["input_item_ids"]) == ids for row in rows)
     assert all(row["overall_comparable"] == "False" and not row["overall_ok"] for row in rows)
     by_mode = {row["mode"]: row for row in rows}
-    assert by_mode["checker_no_rule"]["error"] == NO_RULE_LIVE_BLOCK
+    assert by_mode["checker_no_rule"]["nodes"].endswith(" > executor > checker")
+    assert by_mode["checker_no_rule"]["checker_hours_per_credit"]
+    assert ablation_agents == ["executor", "checker"]
     assert by_mode["baseline"]["llm_attempts"] == "1"
-    assert all(not row["error"] for mode, row in by_mode.items() if mode != "checker_no_rule")
+    assert all(not row["error"] for row in rows)
     items = _csv(output / "items.csv")
     fixture_ids = {item.item_id for item in source.items}
     for mode in by_mode:
@@ -259,16 +278,6 @@ def test_no_rule_projects_c_output_only_at_agent_boundary(monkeypatch):
     assert set(views) == {"executor", "checker"}
     assert real_rule.called and full_state["final"].case_id == case.case_id
     assert full_state["case"].model_dump() == extracted.model_dump() == original
-
-
-def test_live_no_rule_stops_before_loading_agents(monkeypatch):
-    def unexpected(*args, **kwargs):
-        pytest.fail("正式盲測必須先解決提示洩漏")
-
-    monkeypatch.setattr("module_f_graph.run_eval._build_graph", unexpected)
-    run = _evaluate(fakes.load_case("N02"), "checker_no_rule", {}, live=True)
-    assert run.error == NO_RULE_LIVE_BLOCK
-    assert run.llm_attempts == 0
 
 
 def test_reports_share_cleaned_checker_citations(tmp_path, monkeypatch):

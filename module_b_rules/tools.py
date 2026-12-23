@@ -26,6 +26,22 @@ _OPS = {
     "==": (lambda a, b: a == b, "=", "≠"),
 }
 
+_CN_DIGITS = "零一二三四五六七八九"
+
+
+def _number_forms(value: str) -> str:
+    """Match Arabic or ordinary Chinese numbering used by subsection markers."""
+    n = int(value)
+    if n < 10:
+        chinese = _CN_DIGITS[n]
+    elif n < 20:
+        chinese = "十" + (_CN_DIGITS[n % 10] if n % 10 else "")
+    elif n < 100:
+        chinese = _CN_DIGITS[n // 10] + "十" + (_CN_DIGITS[n % 10] if n % 10 else "")
+    else:
+        chinese = str(n)
+    return f"(?:{n}|{chinese})"
+
 
 # ───────────────────────── 讀規則檔與規章庫 ─────────────────────────
 
@@ -326,8 +342,8 @@ def citation_verify(cite: str) -> CitationCheck:
     """查核條號是否存在於規章庫，並回報效力狀態、層級與該條前 200 字。
 
     條號寫法不同（第四點第二款／第4點第2款）但指到同一條會對上。
-    只證明條號存在，不代表內容支持判定；也只能查到 A 切塊的粒度，
-    例如 A 以「點」切塊時，「第4點第99款」會因為第4點存在而回報存在。
+    exists 只有在完整條號可確認時才為 True。若只找到父條文，回報
+    parent_exists=True、exact_exists=False，避免以父條文代替不存在的子項。
     """
     doc_id, art = _canon_cite(cite)
     hits = _get_chunks_by_cite(f"{doc_id}:{art}") if art else []
@@ -343,5 +359,23 @@ def citation_verify(cite: str) -> CitationCheck:
         return 0 if found == art else 1 if art.startswith(found) else 2
 
     best = min(hits, key=closeness)
+    exact = any(parse_cite(c.cite)[1] == art for c in hits)
+    parent_only = not exact and any(art.startswith(parse_cite(c.cite)[1]) for c in hits)
+    if parent_only:
+        # A 的點級切塊仍包含款次文字；確認每個額外層級的標記確實在原文中。
+        parent = min((c for c in hits if art.startswith(parse_cite(c.cite)[1])),
+                     key=lambda c: len(parse_cite(c.cite)[1]))
+        parent_art = parse_cite(parent.cite)[1]
+        suffix = art[len(parent_art):]
+        markers = re.findall(r"第([0-9]+)(條|點|項|款|目)", suffix)
+        exact = bool(markers) and all(
+            re.search(rf"(?:[（(]\s*{_number_forms(n)}\s*[）)]|(?:^|\n)\s*{_number_forms(n)}[、.．])",
+                      parent.text)
+            for n, kind in markers if kind in {"款", "項", "目"}
+        ) and all(kind in {"款", "項", "目"} for _, kind in markers)
+        parent_only = not exact
+    if not exact and not parent_only:
+        return CitationCheck(cite=cite, exists=False)
     doc = next((d for d in _load_documents() if d.doc_id == doc_id), best)
-    return CitationCheck(cite=cite, exists=True, status=doc.status, level=doc.level, excerpt=best.text[:200])
+    return CitationCheck(cite=cite, exists=exact, exact_exists=exact, parent_exists=parent_only,
+                         status=doc.status, level=doc.level, excerpt=best.text[:200])

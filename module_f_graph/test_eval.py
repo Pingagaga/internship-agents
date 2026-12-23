@@ -414,7 +414,7 @@ def test_budget_blocks_attempt_thirteen_including_failure_and_format_retry(monke
     ok = SimpleNamespace(text='{"ok": true}')
     transport = Mock(side_effect=[
         *([ok] * 9), SimpleNamespace(text="invalid JSON"),
-        errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}), ok,
+        errors.ServerError(504, {"error": {"status": "DEADLINE_EXCEEDED"}}), ok,
     ])
     monkeypatch.setattr(llm, "_client", SimpleNamespace(models=SimpleNamespace(generate_content=transport)))
 

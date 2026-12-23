@@ -72,3 +72,40 @@ pytest tests/test_contracts.py --fakes   # 確認測試環境正常（應全部�
 Colab 使用方式：`!git clone <repo>`、`%cd <repo>`、`!pip install -r requirements.txt`，之後一樣用 `pytest` 與 `import`。
 
 **金鑰不可寫進程式碼，也不可 commit。** `.gitignore` 已排除 `.env` 與 `*.key`。
+
+## 執行 Demo
+
+在 repo 根目錄執行。
+
+```bash
+# 正式執行：呼叫 Gemini，需要 GOOGLE_API_KEY
+python -m module_f_graph.demo
+
+# 離線模擬：不需要金鑰，模型回應是寫好的腳本，只用來檢查流程與紀錄格式
+python -m module_f_graph.demo --simulate
+
+# 用紀錄裡的證據 id 開啟條文全文與原始檔位置
+python -m module_f_graph.demo --evidence MOE-LAW-COOP-20250623#30
+```
+
+- **案例**：預設是 `module_f_graph/demo_cases/D02.txt`（虛構）。`--case` 可換成同資料夾的其他案例或文字檔路徑。
+- **所需時間**：尚未實測。第一次執行還要下載 Embedding 模型。
+- **模型與外部服務**：Gemini API（預設 `gemini-3.6-flash`，可用環境變數 `LLM_MODEL` 更換）；Embedding 為本機 `BAAI/bge-m3`，第一次從 Hugging Face 下載。每案最多送出 12 次模型請求，含重試。
+- **第二輪**：只有兩個代理判定不一致時才會發生，正式執行不保證每次都有。沒有進入第二輪時，畫面會提醒。
+
+### 執行紀錄怎麼看
+
+每次執行會自動在 `runs/audit/` 存一份 JSON，以及由它轉成的 Markdown。中途失敗也會保留已完成的步驟。
+
+| 要看什麼 | JSON 位置（`node` 為 `checker` 或 `adjudicate` 的步驟） |
+| --- | --- |
+| 查核代理的查詢原文與證據 id | `checker` 的 `searches` |
+| 同意或不同意、理由 | `checker` 的 `reviews` |
+| 為什麼退回、第二輪做了什麼 | 第一輪 `adjudicate` 的 `dispute_cards`；`round` 為 2 的 `checker` |
+| 結論、依據、信心 | `final` |
+| 每一步是誰做的 | `actor` |
+| 秒數與 token | 每一步的 `sec`、`llm`，合計在 `totals` |
+
+查詢的 `source`：`llm` 是查核代理自行產生，`program` 是模型失敗時的程式備援，`unreported` 是查核模組沒有回報。檔名以「模擬_」開頭、`simulated` 為 `true` 的紀錄不是模型的真實判定。
+
+紀錄含申請原文，`runs/` 已排除在 git 之外；不要用真實個案的個人資料。

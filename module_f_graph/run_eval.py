@@ -15,6 +15,7 @@ from common import llm
 from common.contracts import Case, Claim, Confidence, Verdict
 
 from .adjudicate import overall_verdict
+from .audit import AuditTrail
 from .citations import clean_cites
 from .eval_reports import complete_token_sum, write_reports
 from .graph import CALL_LIMIT, _RUN_LOCK, _build_graph, _initial_state
@@ -152,8 +153,11 @@ def _extract_for_comparison(source: Case, preprocess) -> tuple[Case | None, Run]
     return None, result
 
 
-def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: int = 0) -> Run:
+def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: int = 0,
+              audit_root: Path | None = None) -> Run:
     result = Run(case.case_id, mode, input_item_ids=[item.item_id for item in case.items])
+    audit = AuditTrail(raw_text=case.raw_text, case_id=f"{case.case_id}_{mode}",
+                       simulated="" if live else "假模組：A、B、C、D、E")
     max_attempts = 1 if mode == "baseline" else CALL_LIMIT
     limit = min(max_attempts, CALL_LIMIT - shared_attempts) if live else 0
     with _measure_run(limit, result):
@@ -166,7 +170,7 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: in
                 graph = _build_graph(
                     case.case_id, None if live else set("ABCDE"), interactive=False,
                     stop_after=stop_after, rule_check_enabled=mode != "checker_no_rule",
-                    fixture_case=case,
+                    fixture_case=case, audit=audit,
                 )
                 state = graph.invoke(_initial_state(case.raw_text))
                 result.nodes = [entry.node for entry in state["log"]]
@@ -193,6 +197,10 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: in
         except Exception as exc:
             # 不將代理原文、提示詞或 API 錯誤正文寫入報表。
             result.error = type(exc).__name__
+            audit.fail(exc)
+    if audit_root is not None and audit.steps:
+        # 逐步紀錄另存，供報告附錄比較「只用執行代理」與「完整系統」。
+        audit.save(audit_root)
     return result
 
 
@@ -228,7 +236,7 @@ def run_evaluation(
                 runs.append(Run(source.case_id, mode, input_item_ids=[], error="CaseExtractionFailed"))
                 continue
             shared_attempts = preparation.llm_attempts if preparation is not None else 0
-            runs.append(_evaluate(case, mode, modules, live=live, shared_attempts=shared_attempts))
+            runs.append(_evaluate(case, mode, modules, live=live, shared_attempts=shared_attempts, audit_root=output))
     write_reports(output, runs, expected, live=live, preprocessing=preprocessing)
     return output
 

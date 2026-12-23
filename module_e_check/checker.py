@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Optional, Sequence
 
 from common.contracts import (CheckOutput, CheckQuery, CheckView, ClaimSummary, DisputeCard, ErrorType,
-                              Review, SearchHit, Verdict)
+                              ItemType, Review, SearchHit, Verdict)
 
 from .llm_steps import LLMDown, fallback_queries, judge, make_queries, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
@@ -46,6 +46,22 @@ def evidence_gap(f: ItemFinding, llm_verdict: Optional[Verdict], llm_cites: list
     if not any(covers(llm_cites, canon_cite(h.cite)) for h in hits if h.cite):
         return "判定條號不在檢索片段中"
     return ""
+
+
+def unresolved_facts(f: ItemFinding, llm_item: dict) -> list[tuple[str, str]]:
+    """條文判讀題中，沒有確認符合的事實：[(說明, 條號)]。其他題型不檢查。
+
+    只有 result 為「符合」才算通過；「不符合」「需待確認」等其他寫法一律視為未確認。
+    沒有列出任何事實，代表沒有核對，也算未確認。
+    """
+    if f.item_type != ItemType.RULE_TEXT:
+        return []
+    checks = llm_item.get("fact_checks")
+    checks = [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
+    if not checks:
+        return [("未列出事實對照", "")]
+    return [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
+            for c in checks if str(c.get("result") or "").strip() != "符合"]
 
 
 def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
@@ -81,6 +97,12 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
         llm_cites = verify.valid([str(c) for c in llm_item.get("cites") or []])
         llm_added = verify.valid([str(c) for c in llm_item.get("added_cites") or []])
         llm_fb = str(llm_item.get("feedback") or "")
+        open_facts = unresolved_facts(f, llm_item)
+        if llm_verdict == Verdict.PASS and open_facts:
+            # 有事實未確認符合、或根本沒有核對事實，卻判 PASS：不採 PASS。
+            llm_verdict, llm_err, llm_agrees = Verdict.INSUFFICIENT, ErrorType.FACT_MISREAD, False
+            llm_cites = verify.valid([cite for _, cite in open_facts]) or llm_cites
+            llm_fb = "事實對照未全數符合：" + "；".join(text for text, _ in open_facts)
 
     # 第二輪沒有 LLM 判定：爭點未重查，保留上一輪的判定與條號
     unresolved = (card is not None and llm_verdict is None

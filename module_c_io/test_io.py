@@ -110,6 +110,11 @@ def test_D01_missing_fields():
     assert case.attachments == []
     assert_facts("D01", t.facts)
     assert {item.item_id for item in case.items} == {
-        "R_APPLICABLE_RULES", "R_INSURANCE", "R_CONTRACT", "R_EMPLOYMENT_NATURE"
+        "R_APPLICABLE_RULES",
+        "R_INSURANCE",
+        "R_CONTRACT",
+        "R_EMPLOYMENT_NATURE",
+        "R_HOURS_PER_TERM",
+        "R_HOURS_PER_CREDIT",
     }
     assert 1 <= len(CALLS) - before <= 2

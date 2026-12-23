@@ -845,3 +845,79 @@ def test_leading_quantity_is_not_a_fact_number(monkeypatch):
     rows = _numbered(("F1.", _ORG_CITE, "符合")) + [{"fact": "2 學分", "cite": "", "result": "無關"}]
     _, prompts = _run_numbered(monkeypatch, _facts_reply(checks=rows), _facts_reply(checks=_ALL_OK))
     assert len(prompts) == 3
+
+
+# ───────── 第二輪：上一輪的疑點必須回應 ─────────
+
+def _round2(monkeypatch, checks, open_facts=("F2. 系上還沒有評估這家公司",), tools=None):
+    """第一輪對 open_facts 有疑問，第二輪模型回答 checks 並判 PASS。"""
+    prompts, pending = [], [{"queries": {}}, _facts_reply(checks=checks)]
+
+    def fake(prompt, kind="", **kw):
+        prompts.append((kind, prompt))
+        return _json.dumps(pending.pop(0), ensure_ascii=False)
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    card = DisputeCard(item_id=_ORG, exec_verdict=Verdict.PASS, exec_cites=[_ORG_CITE],
+                       check_verdict=Verdict.INSUFFICIENT, check_cites=[_ORG_CITE],
+                       diff_type=DiffType.ARTICLE, round=1, open_facts=list(open_facts))
+    view = _view("N02", [ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE])],
+                 cards=[card], round_=2)
+    view.case.items = [CaseItem(item_id=_ORG, type=ItemType.RULE_TEXT)]
+    view.case.internship.facts = list(_CASE_FACTS)
+    return _rev(run_checker(view, tools or _with_search(lambda q, k=5: _org_hits())), _ORG), prompts
+
+
+def _org_hits():
+    hits = [h for h in fakes.regs_search_full("合作機構", k=99) if h.cite.startswith(_ORG_CITE)]
+    assert hits
+    return hits
+
+
+@pytest.mark.parametrize("result", ["不符", "待確認"])
+@pytest.mark.parametrize("verdict", ["INSUFFICIENT", "FAIL"])
+def test_first_round_reports_open_facts(monkeypatch, result, verdict):
+    rows = _numbered(("F1.", _ORG_CITE, "符合"), ("F2.", _ORG_CITE, result))
+    r, _ = _run_numbered(monkeypatch, _facts_reply(verdict, rows))
+    assert r.open_facts == ["F2. 系上還沒有評估這家公司"]      # 用程式編號的原文，不用模型的改寫
+
+
+def test_no_open_facts_when_all_settled(monkeypatch):
+    r, _ = _run_numbered(monkeypatch, _facts_reply(checks=_ALL_OK))
+    assert r.open_facts == []
+
+
+@pytest.mark.parametrize("second", [
+    ("F2.", "", "無關"),                              # D06：待確認直接改成無關
+    ("F2.", _ORG_CITE, "無關"),
+    ("F2.", "", "符合"),                              # 沒有條號
+    ("F2.", "SCH-IMPL-20250501:第99點", "符合"),       # 條號不存在
+    ("F2.", "SCH-IMPL-20250501:第4點", "符合"),        # 條號存在，但這一輪沒有取回
+])
+def test_second_round_cannot_drop_open_fact(monkeypatch, second):
+    r, prompts = _round2(monkeypatch, _numbered(("F1.", _ORG_CITE, "符合"), second))
+    assert (r.verdict, r.agrees) == (Verdict.INSUFFICIENT, False)
+    assert "系上還沒有評估這家公司" in r.feedback and "上一輪" in r.feedback
+    assert len(prompts) == 2                          # 不另外補問，避免超過呼叫上限
+
+
+def test_second_round_can_settle_open_fact_with_retrieved_cite(monkeypatch):
+    r, _ = _round2(monkeypatch, _numbered(("F1.", "", "無關"), ("F2.", _ORG_CITE, "符合")))
+    assert (r.verdict, r.agrees) == (Verdict.PASS, True)
+
+
+def test_second_round_conflicting_answers_do_not_settle(monkeypatch):
+    rows = _numbered(("F1.", _ORG_CITE, "符合"), ("F2.", _ORG_CITE, "符合"), ("F2.", "", "無關"))
+    r, _ = _round2(monkeypatch, rows)
+    assert (r.verdict, r.agrees) == (Verdict.INSUFFICIENT, False)
+
+
+def test_unnumbered_open_fact_needs_same_text(monkeypatch):
+    """第一輪的疑點不在程式編號內時，用原文比對；對不到就不放行。"""
+    r, _ = _round2(monkeypatch, _ALL_OK, open_facts=["公司地址不明"])
+    assert (r.verdict, r.agrees) == (Verdict.INSUFFICIENT, False)
+
+
+def test_second_round_prompts_show_open_facts(monkeypatch):
+    _, prompts = _round2(monkeypatch, _ALL_OK)
+    assert [k for k, _ in prompts] == ["查核-查詢", "查核-判定"]
+    assert all("上一輪你認為不符或待確認的事實：F2. 系上還沒有評估這家公司" in p for _, p in prompts)

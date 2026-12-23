@@ -134,6 +134,7 @@ def adjudicate(
                 check_cites=check_cites,
                 diff_type=_diff_type(item.type, exec_cites, check_cites, verify, documents),
                 round=state["round"],
+                open_facts=review.open_facts if review else [],
             )
 
         item_conflicts = conflicts[item_id]
@@ -222,6 +223,7 @@ def adjudicate(
                         check_verdict=review.verdict, check_cites=check_cites,
                         diff_type=_diff_type(item.type, exec_cites, check_cites, verify, documents),
                         round=state["round"],
+                        open_facts=review.open_facts,
                     )
             if state["round"] == 1 and card is not None and (not agrees or citation_error or missing_preferred):
                 pending.append(card)

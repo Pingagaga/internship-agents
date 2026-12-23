@@ -91,7 +91,9 @@ def _card_line(card: Optional[DisputeCard]) -> str:
     if card is None:
         return ""
     return (f"\n  爭點類型：{card.diff_type.value}（{ROUND2_HINTS[card.diff_type.value]}）"
-            f"\n  上一輪查核判定：{card.check_verdict.value}｜條號：{'、'.join(card.check_cites) or '無'}")
+            f"\n  上一輪查核判定：{card.check_verdict.value}｜條號：{'、'.join(card.check_cites) or '無'}"
+            + (f"\n  上一輪你認為不符或待確認的事實：{'；'.join(card.open_facts)}"
+               "（必須先回應，不可改成「無關」；要改成「符合」，須附這一輪片段中的條號）" if card.open_facts else ""))
 
 
 def _claim_line(f: ItemFinding, case: Case) -> str:

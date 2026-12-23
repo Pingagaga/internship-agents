@@ -162,7 +162,9 @@ E 的修改（只改 `module_e_check/`）：`checker.evidence_gap()` 逐要件�
 門檻題由規則程式算出結果時，視為有證據。`snippet_ids` 不能代替這個判斷：它是整案合計，而且有片段不代表有人判讀。
 限制：只比對條號是否出現在片段中，不保證 LLM 對條文的解讀正確。
 
-### 提案 6：`Review` 新增 `evidence_ok: Optional[bool] = None`（待 F 同意並修改 common）
+### 提案 6：`Review` 新增 `evidence_ok: Optional[bool] = None`（暫緩）
+
+> 2026-12-23 狀態：**暫緩**，維持 F 目前的信心規則。原因見文末「真 LLM 驗收」。
 
 feedback 是給人看的，F 不應該比對文字。建議：
 
@@ -182,3 +184,19 @@ feedback 是給人看的，F 不應該比對文字。建議：
 - 原因：第二輪的程式備援也沿用執行代理的判定，回傳 `agrees=True`，F 視為收斂。
 - 修改（只改 `module_e_check/`）：第二輪該要件沒有合法的 LLM 判定（無法呼叫、無法解析、漏掉要件、判定代碼不合法）時，保留爭點卡的 `check_verdict` 與 `check_cites`（條號仍過 `citation_verify`），`agrees=False`，feedback 註明「爭點未能重新查核，沿用上一輪查核判定」，由 F 轉人工。有規則程式結果的門檻題、系級與上位衝突維持原規則。
 - 驗證：E 測試 45 passed（新增 6 個）；用 F 實際流程（A～D 為 fakes、LLM 為模擬）確認結果由 PASS、MEDIUM 改為 DISPUTED、LOW。
+
+## 2026-12-23：真 LLM 驗收（`--real`，gemini-3.5-flash-lite）
+
+指令：`python -m module_e_check.tests.run_acceptance --real`，以環境變數 `LLM_MODEL` 指定模型。專案預設的 `gemini-3.6-flash` 當天回 503，LLM 呼叫 0 次，不列入；改用 lite 後三項各呼叫 LLM 2 次。只跑一次。
+
+| 驗收項目 | 結果 |
+| --- | --- |
+| N02 錯誤主張 | ✅ agrees=False、verdict=FAIL、error_type=WRONG_VALUE；規則程式與 LLM 都指出 600 > 480。 |
+| 消融：拿掉 rule_check | ⚠️ agrees=True、verdict=PASS（應為 FAIL）。獨立檢索**有**撈到 `SCH-IMPL-20250501#4`，LLM 也讀出每學分至多八十小時，卻認為 6 學分 600 小時符合規範。 |
+| S2 保險 | ✅ verdict=DISPUTED、error_type=INCOMPLETE、added_cites=[SCH-IMPL-20250501:第9點第1款]，兩邊條號都列。 |
+
+- 消融項錯在 LLM 的數值判斷，不是檢索。一般 full 模式有規則程式把關，不受影響；這也是門檻題交給程式計算的理由。
+- 2026-12-17 的真模組驗收此項判 FAIL，但之後 prompt 與要件說明已改，模型也不同，不能據此比較模型優劣。
+- 照實記錄，沒有為這一題調整 prompt。
+
+提案 6 暫緩的原因：`evidence_gap()` 只確認判定條號出現在自己的片段中，不保證 LLM 判斷正確。消融項正是「有證據、判定錯」：若照提案 6 以 `evidence_ok` 放行 HIGH，這種錯誤在其他條件都符合時會得到 HIGH。目前 F 只讓規則程式可重算的門檻題給 HIGH，此項最高為 MEDIUM。

@@ -164,7 +164,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"整件（初步判定）：{report.overall.value}；查核 {rounds} 輪")
     for item in report.items:
         print(f"  {item.item_id}：{item.verdict.value}／{item.confidence.value}　{item.reason}")
-    if rounds < 2:
+    record = json.loads(saved.read_text(encoding="utf-8"))
+    if any(step["llm"]["calls"] < 2 for step in record["steps"] if step["node"] == "checker"):
+        print("注意：查核代理的模型呼叫沒有完成，這次等於沒有獨立查核，結果不算數，請稍後再跑。")
+    elif rounds < 2:
         print("注意：這次沒有進入第二輪，不能當作「退回重做」的 Demo 紀錄。")
     print(f"執行紀錄：{saved}\n　　　　　{saved.with_suffix('.md')}")
     return 0

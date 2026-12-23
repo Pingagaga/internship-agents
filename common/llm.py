@@ -28,6 +28,10 @@ CALLS: list[dict] = []   # 呼叫類型、耗時、token 用量與停止原因
 
 FAILED_ATTEMPTS: list[dict] = []
 _MAX_ATTEMPTS = 3
+# 503 是供應商立即拒絕：不耗 token，但尖峰會持續數十秒，因此多等幾次。
+# 504 與連線逾時每次要等到上限（90 秒），維持原本的 3 次。
+_BUSY_MAX_ATTEMPTS = 6
+_BUSY_DELAYS = (2.0, 4.0, 8.0, 16.0, 20.0)
 _MAX_RETRY_AFTER = 20.0
 
 
@@ -43,10 +47,19 @@ class AttemptBudget:
     def __init__(self, limit: int):
         self.limit = limit
         self.attempts = 0
+        self.busy = 0        # 遭 503 立即拒絕的請求，另計上限，避免無止盡重試
+        self.busy_limit = max(_BUSY_MAX_ATTEMPTS, limit * 2)
 
     def check(self) -> None:
         if self.attempts >= self.limit:
             raise Budget(f"已達本案模型請求上限 {self.limit} 次。")
+        if self.busy >= self.busy_limit:
+            raise Budget(f"模型忙線，本案遭拒已達 {self.busy_limit} 次。")
+
+    def release_busy(self) -> None:
+        """503 沒有執行也沒有 token，改記在 busy，不佔用請求上限。"""
+        self.attempts -= 1
+        self.busy += 1
 
 
 _attempt_budget: ContextVar[AttemptBudget | None] = ContextVar("llm_attempt_budget", default=None)
@@ -71,16 +84,19 @@ def _check_budget() -> AttemptBudget | None:
     return budget
 
 
-def _begin_attempt() -> None:
+def _begin_attempt() -> AttemptBudget | None:
     budget = _check_budget()
     if budget is not None:
         budget.attempts += 1
+    return budget
 
 
 def _retry_delay(exc: Exception, code: int | None, retry: int) -> float | None:
     from httpx import NetworkError, RemoteProtocolError, TimeoutException
 
-    if code in (502, 503, 504) or (
+    if code == 503:
+        return _BUSY_DELAYS[min(retry, len(_BUSY_DELAYS) - 1)] + random.uniform(0, 1)
+    if code in (502, 504) or (
         code is None and isinstance(exc, (NetworkError, RemoteProtocolError, TimeoutException,
                                           ConnectionError, TimeoutError))
     ):
@@ -112,8 +128,8 @@ def _retry_delay(exc: Exception, code: int | None, retry: int) -> float | None:
 
 
 def _generate(prompt: str, kind: str, cfg):
-    for retry in range(_MAX_ATTEMPTS):
-        _begin_attempt()
+    for retry in range(_BUSY_MAX_ATTEMPTS):
+        budget = _begin_attempt()
         started = time.perf_counter()
         try:
             return _client.models.generate_content(model=MODEL_ID, contents=prompt, config=cfg)
@@ -125,7 +141,9 @@ def _generate(prompt: str, kind: str, cfg):
                 "sec": time.perf_counter() - started, "retry": retry,
                 "in": None, "out": None, "total_tokens": None, "thoughts_tokens": None,
             })
-            if retry == _MAX_ATTEMPTS - 1:
+            if code == 503 and budget is not None:
+                budget.release_busy()
+            if retry >= (_BUSY_MAX_ATTEMPTS if code == 503 else _MAX_ATTEMPTS) - 1:
                 raise
             delay = _retry_delay(exc, code, retry)
             if delay is None:

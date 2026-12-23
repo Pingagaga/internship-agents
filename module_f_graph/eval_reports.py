@@ -184,8 +184,8 @@ def write_reports(
     if probes:
         probe = probes[0]
         lines += ["", "## N02 關閉 rule_check", ""]
-        if probe["error"] == "AblationPromptContractRequired":
-            lines += ["正式消融暫停。D 的查詢同義詞仍含門檻答案，需先完成中性提示配套。"]
+        if probe["error"]:
+            lines.append(f"本次未完成評測（{probe['error']}）。")
         else:
             lines += [
                 f"- 執行代理每學分時數判定：{probe['executor_hours_per_credit'] or '未產出'}",

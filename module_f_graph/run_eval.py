@@ -25,7 +25,6 @@ from .loader import load_modules
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("baseline", "executor", "checker", "full", "checker_no_rule")
 _CLAIMS = TypeAdapter(list[Claim])
-NO_RULE_LIVE_BLOCK = "AblationPromptContractRequired"
 
 
 @dataclass
@@ -157,10 +156,6 @@ def _extract_for_comparison(source: Case, preprocess) -> tuple[Case | None, Run]
 def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: int = 0,
               audit_root: Path | None = None) -> Run:
     result = Run(case.case_id, mode, input_item_ids=[item.item_id for item in case.items])
-    if mode == "checker_no_rule" and live:
-        # 等 D 的查詢與提示通過離線驗證後，才可執行正式消融。
-        result.error = NO_RULE_LIVE_BLOCK
-        return result
     audit = AuditTrail(raw_text=case.raw_text, case_id=f"{case.case_id}_{mode}",
                        simulated="" if live else "假模組：A、B、C、D、E")
     max_attempts = 1 if mode == "baseline" else CALL_LIMIT

@@ -10,7 +10,7 @@ from common import llm
 from common.contracts import Conflict
 from module_c_io import preprocess
 from module_f_graph.eval_reports import complete_token_sum, write_reports
-from module_f_graph.graph import _build_graph, _initial_state
+from module_f_graph.graph import _build_graph, _initial_state, review_case
 from module_f_graph.run_eval import NO_RULE_LIVE_BLOCK, Run, _call_budget, _evaluate, run_evaluation
 from stubs import fakes
 
@@ -74,6 +74,108 @@ def test_fake_evaluation_runs_distinct_modes_and_writes_reports(tmp_path, monkey
     assert hours["verdict_ok"] == hours["citation_ok"] == "True"
     assert [row["confidence"] for row in _csv(path / "confidence.csv")] == ["HIGH", "MEDIUM"]
     assert "N02 關閉 rule_check" in (path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_formal_comparison_shares_c_output_without_skipping_standalone_extraction(tmp_path, monkeypatch):
+    source = fakes.load_case("N02")
+    payload = source.model_dump(mode="json", include={"student", "internship", "attachments"})
+    payload["internship"]["weeks"] = None
+    extracted = preprocess._build_case(payload, source.raw_text, source.case_id)
+    ids = [item.item_id for item in extracted.items]
+    assert set(ids) > {item.item_id for item in source.items}
+
+    def extract(*args, **kwargs):
+        llm._begin_attempt()
+        llm._record("C.case_extract", 10, 5, 0.0, total_tokens=16)
+        return payload
+
+    def baseline(prompt, **kwargs):
+        llm._begin_attempt()
+        body = json.loads(prompt.split("\n", 1)[1])
+        assert body["application"] == source.raw_text
+        assert body["case_facts"] == extracted.model_dump(
+            mode="json", include={"student", "internship", "attachments"},
+        )
+        assert [item["item_id"] for item in body["items"]] == ids
+        llm._record("F.eval.baseline", 20, 6, 0.0, total_tokens=30)
+        return json.dumps([{"item_id": item["item_id"], "verdict": "INSUFFICIENT", "cites": []}
+                           for item in body["items"]])
+
+    executor, checker = fakes.run_executor, fakes.run_checker
+    observed = []
+
+    def run_executor(view, tools):
+        observed.append(view.case.model_dump())
+        return executor(view, tools)
+
+    def run_checker(view, tools):
+        observed.append(view.case.model_dump())
+        return checker(view, tools)
+
+    extract = Mock(side_effect=extract)
+    monkeypatch.setattr(preprocess, "llm_json", extract)
+    monkeypatch.setattr(llm, "llm", baseline)
+    monkeypatch.setattr(llm, "CALLS", [])
+    monkeypatch.setattr(llm, "FAILED_ATTEMPTS", [])
+    monkeypatch.setattr(fakes, "run_executor", run_executor)
+    monkeypatch.setattr(fakes, "run_checker", run_checker)
+    modules = dict.fromkeys("ABCDE", fakes) | {"C": preprocess}
+    monkeypatch.setattr("module_f_graph.run_eval.load_modules", lambda *_: modules)
+    monkeypatch.setattr("module_f_graph.graph.load_modules", lambda *_: modules)
+
+    output = run_evaluation(output_root=tmp_path, case_ids=["N02"], live=True)
+    extract.assert_called_once()
+    rows = _csv(output / "cases.csv")
+    assert {row["mode"] for row in rows} == {"baseline", "executor", "checker", "full", "checker_no_rule"}
+    assert all(json.loads(row["input_item_ids"]) == ids for row in rows)
+    assert all(row["overall_comparable"] == "False" and not row["overall_ok"] for row in rows)
+    by_mode = {row["mode"]: row for row in rows}
+    assert by_mode["checker_no_rule"]["error"] == NO_RULE_LIVE_BLOCK
+    assert by_mode["baseline"]["llm_attempts"] == "1"
+    assert all(not row["error"] for mode, row in by_mode.items() if mode != "checker_no_rule")
+    items = _csv(output / "items.csv")
+    fixture_ids = {item.item_id for item in source.items}
+    for mode in by_mode:
+        assert {row["item_id"] for row in items if row["mode"] == mode} == set(ids)
+    unlabeled = [row for row in items if row["item_id"] not in fixture_ids]
+    assert unlabeled and all(row["expected_verdict"] == row["verdict_ok"] == row["correct"] == ""
+                             for row in unlabeled)
+    assert all(row["expected_items"] == str(len(fixture_ids)) for row in rows)
+    prep, = _csv(output / "preprocessing.csv")
+    assert prep["llm_attempts"] == prep["llm_calls"] == "1"
+    assert prep["provider_total_tokens"] == "16"
+    assert sum(int(row["llm_attempts"]) for row in rows) == 1
+    assert sum(int(row["llm_calls"]) for row in rows) == 1
+    assert sum(int(row["provider_total_tokens"] or 0) for row in rows) == 30
+    assert len(llm.CALLS) == 2 and sum(row["total_tokens"] for row in llm.CALLS) == 46
+    assert len(observed) >= 5 and all(case == extracted.model_dump() for case in observed)
+
+    review_case(source.raw_text, source.case_id)
+    assert extract.call_count == 2
+
+
+def test_shared_extraction_failure_is_reported_without_fixture_fallback(tmp_path, monkeypatch):
+    extract = Mock(side_effect=RuntimeError("private diagnostic"))
+    modules = {"C": SimpleNamespace(case_extract=extract)}
+    monkeypatch.setattr("module_f_graph.run_eval.load_modules", lambda *_: modules)
+    monkeypatch.setattr("module_f_graph.run_eval._evaluate", Mock(side_effect=AssertionError("must skip")))
+    output = run_evaluation(output_root=tmp_path, case_ids=["N02"], live=True)
+
+    extract.assert_called_once()
+    prep, = _csv(output / "preprocessing.csv")
+    assert prep["error"] == "RuntimeError"
+    assert all(row["error"] == "CaseExtractionFailed" for row in _csv(output / "cases.csv"))
+    assert "private diagnostic" not in (output / "preprocessing.csv").read_text(encoding="utf-8-sig")
+
+
+def test_comparison_reserves_shared_attempts_before_sending(monkeypatch):
+    def baseline(*args, **kwargs):
+        llm._begin_attempt()
+
+    monkeypatch.setattr("module_f_graph.run_eval._baseline", Mock(side_effect=baseline))
+    result = _evaluate(fakes.load_case("N02"), "baseline", {"A": fakes}, live=True, shared_attempts=12)
+    assert result.error == "Budget"
+    assert result.llm_attempts == 0
 
 
 def test_no_rule_projects_c_output_only_at_agent_boundary(monkeypatch):

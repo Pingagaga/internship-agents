@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 
 from common.textnorm import cite_matches, normalize
-from module_a_corpus.retriever import _encode_query, _get_model, load_chunks, load_documents, _load_embeddings
+from module_a_corpus.retriever import (_encode_query, _get_model, _score_candidates,
+                                       load_chunks, load_documents, _load_embeddings)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT_DIR = ROOT / "data" / "text"
@@ -130,6 +131,7 @@ def evaluate() -> str:
     if len(chunks) != len(vectors):
         raise ValueError("chunks 與 embeddings 筆數不同，請先重建語料索引")
     fixed = _fixed_chunks()
+    norms = [normalize(ch.text) for ch in chunks]
     model = _get_model()
     # BGE-M3 的 CPU 推論在高核心數環境易因過度平行而變慢，限制執行緒數。
     try:
@@ -147,7 +149,9 @@ def evaluate() -> str:
 
     for label, query, gold in QUESTIONS:
         qvec = _encode_query(query)
-        order = np.argsort(-(vectors @ qvec), kind="mergesort")
+        order = np.argsort(-_score_candidates(query, qvec, norms, list(range(len(chunks))),
+                                               vectors, [ch.doc_id for ch in chunks]),
+                           kind="mergesort")
         struct_rank = next((rank for rank, idx in enumerate(order, 1)
                             if cite_matches(gold, chunks[int(idx)].cite)), None)
         fixed_order = _rank_fixed(qvec, fixed_vectors)

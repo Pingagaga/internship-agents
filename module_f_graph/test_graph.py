@@ -158,11 +158,11 @@ def review_scenario(monkeypatch):
 
 
 @pytest.mark.parametrize(("search_ok", "confidence", "note"), [
-    (True, Confidence.HIGH, None),
+    (True, Confidence.MEDIUM, None),
     (False, Confidence.MEDIUM, "查核代理檢索工具故障"),
     (None, Confidence.MEDIUM, "查核代理未執行檢索或狀態未知"),
 ])
-def test_first_round_agreement_confidence_requires_successful_search(review_scenario, search_ok, confidence, note):
+def test_rule_text_confidence_stays_medium_without_confirmed_support(review_scenario, search_ok, confidence, note):
     run, _, _, _ = review_scenario
     report, log, views = run(search_status=(search_ok,))
     assert report.overall == Verdict.PASS
@@ -178,10 +178,13 @@ def test_first_round_agreement_confidence_requires_successful_search(review_scen
 
 
 @pytest.mark.parametrize(("article", "verdict", "confidence"), [
-    ("第5點", Verdict.PASS, Confidence.HIGH),
+    ("第5點", Verdict.PASS, Confidence.MEDIUM),
     ("第99點", Verdict.DISPUTED, Confidence.LOW),
 ])
-def test_real_checker_zero_hits_still_requires_valid_rule_text_citation(monkeypatch, article, verdict, confidence):
+@pytest.mark.parametrize("has_hits", [False, True])
+def test_real_checker_fallback_preserves_verdict_without_confirmed_support(
+    monkeypatch, article, verdict, confidence, has_hits,
+):
     item = CaseItem(item_id="R_ORG_QUALIFICATION", type=ItemType.RULE_TEXT, question="實習合作機構資格")
     case = fakes.load_case("N02").model_copy(update={"items": [item]})
     cite = f"SCH-IMPL-20250501:{article}"
@@ -193,12 +196,13 @@ def test_real_checker_zero_hits_still_requires_valid_rule_text_citation(monkeypa
 
     def checker(view, tools):
         output = original_checker(view, tools)
-        assert output.search_ok is True and output.snippet_ids == []
+        assert output.search_ok is True and bool(output.snippet_ids) == has_hits
         checked.append(view.round)
         return output
 
+    hits = fakes.regs_search_full("實習合作機構資格")[:1] if has_hits else []
     monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
-    monkeypatch.setattr(fakes, "regs_search_full", lambda query, k=5: [])
+    monkeypatch.setattr(fakes, "regs_search_full", lambda query, k=5: hits)
     monkeypatch.setattr(fakes, "run_executor", lambda *_: ExecOutput(
         claims=[Claim(item_id=item.item_id, verdict=Verdict.PASS, cites=[cite])],
     ))
@@ -209,6 +213,23 @@ def test_real_checker_zero_hits_still_requires_valid_rule_text_citation(monkeypa
     assert report.items[0].verdict == verdict
     assert report.items[0].confidence == confidence
     assert checked == ([1] if verdict == Verdict.PASS else [1, 2])
+
+
+def test_threshold_can_keep_high_with_independent_rule_calculation(monkeypatch):
+    case = fakes.load_case("N02")
+    cite = "SCH-IMPL-20250501:第4點"
+
+    def offline_llm(*args, **kwargs):
+        raise RuntimeError("測試程式查核路徑")
+
+    monkeypatch.setattr(llm_steps, "llm", offline_llm)
+    report, _ = review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES - {"E"})
+    items = {item.item_id: item for item in report.items}
+    assert report.overall == Verdict.FAIL
+    assert items["R_HOURS_PER_CREDIT"].verdict == Verdict.FAIL
+    assert items["R_HOURS_PER_TERM"].verdict == Verdict.PASS
+    assert all(item.confidence == Confidence.HIGH and item.cites == [cite] for item in items.values())
+    assert not report.human_review_items
 
 
 @pytest.mark.parametrize("second_verdict", [Verdict.PASS, Verdict.FAIL])

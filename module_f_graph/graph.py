@@ -18,6 +18,7 @@ from common.contracts import (
 )
 
 from .adjudicate import adjudicate as adjudicate_items
+from .audit import AuditTrail
 from .citations import clean_cites
 from .execution_log import log_node
 from .loader import load_modules
@@ -96,6 +97,30 @@ def review_case(raw_text: str, case_id: str | None = None, use_fakes: set[str] |
     return state["final"], state["log"]
 
 
+def review_case_recorded(
+    raw_text: str, case_id: str | None = None, use_fakes: set[str] | None = None, *,
+    output_root: Path | None = None, simulated: str = "",
+) -> tuple[FinalReport, list[LogEntry], Path]:
+    """執行審查並自動存下可追溯紀錄（JSON 與 Markdown），回傳報告、日誌與 JSON 路徑。
+
+    中途失敗也會存下已完成的步驟，再把原本的例外往外丟。
+    simulated 非空時，紀錄會標明是模擬執行及模擬的範圍。
+    """
+    if use_fakes and not simulated:
+        simulated = f"假模組：{'、'.join(sorted(use_fakes))}"
+    audit = AuditTrail(raw_text=raw_text, case_id=case_id, simulated=simulated)
+    root = output_root or Path(__file__).resolve().parents[1] / "runs"
+    try:
+        graph = _build_graph(case_id, use_fakes, interactive=False, audit=audit)
+        with _RUN_LOCK, llm.attempt_budget(llm.AttemptBudget(CALL_LIMIT)):
+            state = graph.invoke(_initial_state(raw_text))
+    except BaseException as exc:
+        audit.fail(exc)
+        audit.save(root)
+        raise
+    return state["final"], state["log"], audit.save(root)
+
+
 def _initial_state(raw_text: str) -> _State:
     return {"raw_text": raw_text, "round": 1, "dispute_cards": [], "log": []}
 
@@ -134,7 +159,8 @@ class InteractiveReview:
 
 
 def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule_check_enabled=True,
-                 fixture_case: Case | None = None):
+                 fixture_case: Case | None = None, audit: AuditTrail | None = None):
+    audit = audit or AuditTrail()
     modules = load_modules(use_fakes)
     a, b, c, d, e = (modules[code] for code in "ABCDE")
     config_path = Path(__file__).resolve().parents[1] / "config" / "agents.yaml"
@@ -184,7 +210,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
             return a.regs_search(query, doc_ids=list(applicable_doc_ids), k=k)
 
         available = {
-            "regs_search": regs_search,
+            "regs_search": audit.watch_search(regs_search),
             "rule_check": b.rule_check,
         }
         output = d.run_executor(view, agent_tools(available, policy))
@@ -206,7 +232,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
         )
         view = CheckView.model_validate(_select(data, policy["sees"])).model_copy(deep=True)
         available = {
-            "regs_search_full": a.regs_search_full,
+            "regs_search_full": audit.watch_search(a.regs_search_full),
             "rule_check": b.rule_check,
             "citation_verify": b.citation_verify,
         }
@@ -246,7 +272,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
     )
     previous = START
     for node, tool, inputs in steps:
-        graph.add_node(node.__name__, log_node(node, tool, inputs))
+        graph.add_node(node.__name__, audit.watch_node(log_node(node, tool, inputs)))
         graph.add_edge(previous, node.__name__)
         previous = node.__name__
         if previous == stop_after:
@@ -254,10 +280,10 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
             return graph.compile()
     destinations = {"checker": "checker", "finalize": "finalize"}
     if interactive:
-        graph.add_node("human_review", log_node(human_review, "interrupt", ("final",)))
+        graph.add_node("human_review", audit.watch_node(log_node(human_review, "interrupt", ("final",))))
         graph.add_edge("human_review", "finalize")
         destinations["human_review"] = "human_review"
-    graph.add_node("finalize", log_node(finalize, "", ("final",)))
+    graph.add_node("finalize", audit.watch_node(log_node(finalize, "", ("final",))))
     graph.add_conditional_edges("adjudicate", after_adjudicate, destinations)
     graph.add_edge("finalize", END)
     return graph.compile(checkpointer=InMemorySaver() if interactive else None)

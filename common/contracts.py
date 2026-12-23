@@ -247,6 +247,13 @@ class Review(BaseModel):
     added_cites: list[str] = []            # 查核代理補上、執行代理沒引用的條號
 
 
+class CheckQuery(BaseModel):
+    """查核代理發出的一筆檢索查詢。取回的證據編號由 F 在工具外層記錄，E 不必回傳。"""
+    item_id: str
+    query: str                             # 實際傳給 regs_search_full 的原文
+    source: Literal["llm", "program"]      # llm＝查核代理自行產生；program＝程式備援
+
+
 class CheckOutput(BaseModel):
     reviews: list[Review]
     completeness_ok: bool                  # 第一層：執行代理主張是否完整
@@ -254,6 +261,8 @@ class CheckOutput(BaseModel):
     # True: search succeeded, including no hits. False: search failed.
     # None: search was skipped or its status is unknown.
     search_ok: bool | None = None
+    # 依實際執行順序列出。空清單＝舊版 E 未回報，紀錄會標「未回報」，不影響裁決。
+    queries: list[CheckQuery] = []
 
 
 class ClaimSummary(BaseModel):

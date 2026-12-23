@@ -1,6 +1,8 @@
 """B 模組單元測試。執行：python -m pytest module_b_rules/test_rules.py"""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from common.contracts import ITEM_CATALOG, Case, Document, Level
@@ -297,6 +299,8 @@ def test_precedence_none(cites):
     "SCH-IMPL-20250501:第4點", "SCH-IMPL-20250501:第四點", "SCH-IMPL-20250501：第 四 點第二款",
     "MOE-LAW-COOP-20250623:第6-1條第1項第3款", "MOE-LAW-COOP-20250623:第六條之一第一項第三款",
     "MOE-LAW-COOP-20250623:第6-1條第一項第三款", "MOE-FAQ-REVIEW-V3-20231228:Q12",
+    # 規章庫只存了下層小段（第6-2條第1項第1款……），上層條號也算存在
+    "MOE-LAW-COOP-20250623:第6-2條", "MOE-LAW-COOP-20250623:第六條之二第一項",
 ])
 def test_citation_exists(cite):
     r = tools.citation_verify(cite)
@@ -307,10 +311,28 @@ def test_citation_exists(cite):
     "SCH-IMPL-20250501:第99點", "NO-SUCH-DOC:第1條", "MOE-LAW-COOP-20250623:第6-9條",
     "MOE-FAQ-REVIEW-V3-20231228:Q123", "DEPT-NOTICE-20261206:p99",
     "SCH-IMPL-20250501:", "SCH-IMPL-20250501", "",
+    "SCH-IMPL-20250501:第4",      # 條號沒寫完，不可當成第4點的上層
 ])
 def test_citation_not_exists(cite):
     r = tools.citation_verify(cite)
     assert r.exists is False and r.status is None and r.level is None and r.excerpt == ""
+
+
+def test_citation_parent_only():
+    """第4點只有 4 款：第99款不算存在，但要看得出第4點是對的。"""
+    assert tools.citation_verify("SCH-IMPL-20250501:第4點第4款").exists
+    r = tools.citation_verify("SCH-IMPL-20250501:第4點第99款")
+    assert (r.exists, r.exact_exists, r.parent_exists) == (False, False, True)
+
+
+def test_every_parent_article_in_corpus_exists():
+    """A 重新切塊後，任何切塊的上層條號都不可以被說成不存在。"""
+    parents = set()
+    for c in tools._corpus("load_chunks"):
+        doc_id, art = parse_cite(c.cite)
+        levels = re.findall(r"第[\d-]+[條點項款目]", art)
+        parents |= {f"{doc_id}:{''.join(levels[:n])}" for n in range(1, len(levels))}
+    assert parents and [p for p in sorted(parents) if not tools.citation_verify(p).exists] == []
 
 
 def test_citation_reports_document_status():
@@ -334,6 +356,10 @@ def test_missing_registry_falls_back_to_seed_with_warning(monkeypatch):
 
 def test_rule_tables_have_no_structure_problems():
     assert check_rules.structure_problems() == []
+
+
+def test_rule_table_cites_all_exist_in_corpus():
+    assert check_rules.missing_cites() == {}
 
 
 def test_structure_check_catches_mistakes(monkeypatch):

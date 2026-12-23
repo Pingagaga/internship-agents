@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from common import llm
 from common.contracts import (
     Case, CheckOutput, CheckView, ClaimSummary, Conflict,
     DisputeCard, ExecOutput, ExecView, FinalReport,
@@ -23,6 +24,7 @@ from .loader import load_modules
 
 
 _RUN_LOCK = RLock()
+CALL_LIMIT = 12
 
 
 class _State(TypedDict, total=False):
@@ -59,7 +61,7 @@ def _select(values: dict, allowed: list[str]) -> dict:
 def review_case(raw_text: str, case_id: str | None = None, use_fakes: set[str] | None = None) -> tuple[FinalReport, list]:
     """以無暫停模式執行審查，回傳初步報告及逐節點 LogEntry。"""
     graph = _build_graph(case_id, use_fakes, interactive=False)
-    with _RUN_LOCK:
+    with _RUN_LOCK, llm.attempt_budget(llm.AttemptBudget(CALL_LIMIT)):
         state = graph.invoke(_initial_state(raw_text))
     return state["final"], state["log"]
 
@@ -76,10 +78,11 @@ class InteractiveReview:
         self._graph = _build_graph(case_id, use_fakes, interactive=True)
         self._config = {"configurable": {"thread_id": str(uuid4())}}
         self._started = self._paused = False
+        self._budget = llm.AttemptBudget(CALL_LIMIT)
 
     def start(self) -> dict | tuple[FinalReport, list[LogEntry]]:
         """開始審查，回傳待人工覆核的資料或已完成的報告與紀錄。"""
-        with _RUN_LOCK:
+        with _RUN_LOCK, llm.attempt_budget(self._budget):
             if self._started:
                 raise RuntimeError("本案已開始審查")
             self._started = True
@@ -92,7 +95,7 @@ class InteractiveReview:
 
     def resume(self) -> tuple[FinalReport, list[LogEntry]]:
         """人工確認收到待覆核事項後恢復流程，回傳初步報告與紀錄。"""
-        with _RUN_LOCK:
+        with _RUN_LOCK, llm.attempt_budget(self._budget):
             if not self._paused:
                 raise RuntimeError("本案未暫停待人工覆核")
             state = self._graph.invoke(Command(resume=True), config=self._config)

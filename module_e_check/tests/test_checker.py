@@ -499,7 +499,8 @@ def _org_review(monkeypatch, llm_reply, hit_prefixes=(), cites=(_ORG_CITE,)):
     if llm_reply:
         monkeypatch.setattr(llm_steps, "llm", ScriptedLLM({"queries": {}}, {"reviews": [
             {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": list(cites),
-             "error_type": "NONE", "feedback": "符合", "added_cites": []}]}))
+             "error_type": "NONE", "feedback": "符合", "added_cites": [],
+             "fact_checks": [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
     else:
         _no_llm(monkeypatch)
     out = run_checker(view, _with_search(lambda q, k=5: hits))
@@ -572,7 +573,8 @@ def test_round2_without_llm_never_converges_on_same_verdict(monkeypatch):
 def test_round2_llm_can_still_change_verdict(monkeypatch):
     r = _round2_org(monkeypatch, ScriptedLLM({"queries": {}}, {"reviews": [
         {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": [_ORG_CITE], "error_type": "NONE",
-         "feedback": "重查後同意", "added_cites": []}]}))
+         "feedback": "重查後同意", "added_cites": [],
+         "fact_checks": [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
     assert r.verdict == Verdict.PASS and r.agrees is True
 
 
@@ -620,6 +622,12 @@ def test_queries_empty_when_no_search_tool(monkeypatch):
 @pytest.mark.parametrize(("item_type", "result", "verdict", "agrees"), [
     (ItemType.RULE_TEXT, "待確認", Verdict.INSUFFICIENT, False),
     (ItemType.RULE_TEXT, "不符", Verdict.INSUFFICIENT, False),
+    # 模型用詞不固定：不是「符合」就不可放行
+    (ItemType.RULE_TEXT, "不符合", Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, "需待確認", Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, "部分符合", Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, None, Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, " 符合 ", Verdict.PASS, True),
     (ItemType.RULE_TEXT, "符合", Verdict.PASS, True),
     (ItemType.DOCUMENT, "待確認", Verdict.PASS, True),
 ])
@@ -640,3 +648,21 @@ def test_pass_must_match_fact_checks(monkeypatch, item_type, result, verdict, ag
     assert (review.verdict, review.agrees) == (verdict, agrees)
     assert ("測試事實" in review.feedback) is (not agrees)
     assert cite in review.cites
+
+
+@pytest.mark.parametrize("extra", [
+    {}, {"fact_checks": []}, {"fact_checks": "符合"}, {"fact_checks": ["符合"]},
+])
+@pytest.mark.parametrize(("item_type", "verdict"), [
+    (ItemType.RULE_TEXT, Verdict.INSUFFICIENT), (ItemType.DOCUMENT, Verdict.PASS),
+])
+def test_rule_text_pass_requires_fact_checks(monkeypatch, extra, item_type, verdict):
+    """條文判讀題沒有列出可用的事實對照就判 PASS：視為沒有核對，不採 PASS。"""
+    monkeypatch.setattr(llm_steps, "llm", ScriptedLLM({"queries": {}}, {"reviews": [
+        {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": [_ORG_CITE],
+         "error_type": "NONE", "feedback": "同意", **extra}]}))
+    view = _view("N02", [ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE])])
+    view.case.items = [CaseItem(item_id=_ORG, type=item_type)]
+    r = _rev(run_checker(view, _tools()), _ORG)
+    assert r.verdict == verdict and r.agrees is (verdict == Verdict.PASS)
+    assert ("事實對照" in r.feedback) is (verdict != Verdict.PASS)

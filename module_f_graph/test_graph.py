@@ -526,3 +526,33 @@ def test_node_llm_counts_use_local_deltas_without_recording_application_text(mon
     assert log[0].input_summary == f"raw_text={len(case.raw_text)} 字"
     assert "N02" in log[0].output_summary
     assert all(case.raw_text not in entry.model_dump_json() for entry in log)
+
+
+def test_missing_fields_reach_report_and_survive_unverified_citation(monkeypatch):
+    case = fakes.load_case("M01")
+    case = case.model_copy(update={"items": [
+        *case.items[:2], CaseItem(item_id="R_DEPT_SCHEDULE", type=ItemType.THRESHOLD),
+    ]})
+    original, verify = fakes.rule_check, fakes.citation_verify
+    handbook = "DEPT-HANDBOOK-20170101:p3"
+
+    def rule_check(current, item_id):
+        if item_id == "R_DEPT_SCHEDULE":
+            return RuleCheckResult(item_id=item_id, applicable=True, cites=[handbook],
+                                   missing_fields=["credits", "days_per_week"])
+        return original(current, item_id)
+
+    monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
+    monkeypatch.setattr(fakes, "rule_check", rule_check)
+    monkeypatch.setattr(fakes, "citation_verify", lambda cite: verify(cite).model_copy(
+        update={"exists": True, "status": DocStatus.UNVERIFIED}) if cite == handbook else verify(cite))
+    report, _ = review_case(case.raw_text, "M01", ALL_FAKES)
+    items = {item.item_id: item for item in report.items}
+
+    assert report.missing_fields == ["credits", "hours", "days_per_week"]
+    assert items["R_HOURS_PER_CREDIT"].missing_fields == ["credits", "hours"]
+    assert items["R_HOURS_PER_CREDIT"].verdict == Verdict.INSUFFICIENT
+    schedule = items["R_DEPT_SCHEDULE"]
+    assert schedule.verdict == Verdict.DISPUTED
+    assert "缺少審查資料：credits、days_per_week" in schedule.reason and "效力待確認" in schedule.reason
+    assert report_render(report, case)

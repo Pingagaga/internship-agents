@@ -310,6 +310,7 @@ class FinalItem(BaseModel):
     cites: list[str]
     reason: str
     missing_docs: list[str] = []
+    missing_fields: list[str] = []         # 缺少的案件欄位，欄位名同 Internship，例："credits"、"hours"
     dispute: Optional[DisputeCard] = None
 
 
@@ -319,6 +320,7 @@ class FinalReport(BaseModel):
     preliminary: bool = True               # 系統結果一律是初步判定
     items: list[FinalItem]
     missing_docs: list[str] = []
+    missing_fields: list[str] = []         # 各要件缺少欄位的聯集，供待補件清單使用
     human_review_items: list[str] = []
 
 

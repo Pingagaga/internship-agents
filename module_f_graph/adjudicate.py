@@ -142,6 +142,7 @@ def adjudicate(
         human_reason = "代理判定需人工確認"
         retry = False
         verified_basis = False
+        lacks_input = False
         first_round_agreement = agrees and not bad_agent_cite and state["round"] == 1
         if human_conflicts:
             human_reason = "規章衝突"
@@ -157,6 +158,7 @@ def adjudicate(
             cites = result.cites or agent_cites
             missing = "、".join([*result.missing_docs, *result.missing_fields])
             verdict, reason = Verdict.INSUFFICIENT, f"缺少審查資料：{missing}"
+            lacks_input = True
             first_round_agreement = first_round_agreement and claim.verdict == verdict
         elif item.type == ItemType.THRESHOLD and result.applicable and result.passed is not None:
             verdict = Verdict.PASS if result.passed else Verdict.FAIL
@@ -237,22 +239,25 @@ def adjudicate(
         if confidence == Confidence.LOW and verdict != Verdict.DISPUTED:
             human_reason = "引用條號或效力待確認"
             # 門檻題保留已算出的結果，讓人工分得出「數值不符」與「依據效力待確認」。
-            computed = (f"規則計算{'符合' if verdict == Verdict.PASS else '不符合'}（{reason}）；"
-                        if verified_basis else "")
-            verdict, reason = Verdict.DISPUTED, f"{computed}{human_reason}，需人工確認"
+            # 缺資料時同樣保留，學生才知道要補什麼。
+            known = (f"規則計算{'符合' if verdict == Verdict.PASS else '不符合'}（{reason}）；"
+                     if verified_basis else f"{reason}；" if lacks_input else "")
+            verdict, reason = Verdict.DISPUTED, f"{known}{human_reason}，需人工確認"
         if verdict == Verdict.DISPUTED and not retry:
             notes.append(f"{item_id} 轉人工：{human_reason}")
         if search_ok is not True and _SEARCH_REVIEW_NOTE not in reason:
             reason = f"{reason}；{_SEARCH_REVIEW_NOTE}" if reason else _SEARCH_REVIEW_NOTE
         items.append(FinalItem(
             item_id=item_id, verdict=verdict, confidence=confidence, cites=cites,
-            reason=reason, missing_docs=result.missing_docs, dispute=card,
+            reason=reason, missing_docs=result.missing_docs, missing_fields=result.missing_fields,
+            dispute=card,
         ))
 
     report = FinalReport(
         case_id=state["case"].case_id, overall=overall_verdict(item.verdict for item in items),
         preliminary=True, items=items,
         missing_docs=list(dict.fromkeys(doc for item in items for doc in item.missing_docs)),
+        missing_fields=list(dict.fromkeys(field for item in items for field in item.missing_fields)),
         human_review_items=[item.item_id for item in items if item.verdict == Verdict.DISPUTED],
     )
     return report, pending, "；".join(notes)

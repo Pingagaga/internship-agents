@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from common.contracts import (CheckOutput, CheckView, ClaimSummary, ErrorType, ItemType, Verdict)
+from common.contracts import (CaseItem, CheckOutput, CheckView, ClaimSummary, ErrorType, ItemType, Verdict)
 from module_e_check import llm_steps
 from module_e_check.checker import run_checker
 from stubs import fakes
@@ -481,3 +481,54 @@ def test_full_mode_keeps_catalog_description(monkeypatch):
     monkeypatch.setattr(llm_steps, "llm", fake)
     run_checker(_neutral_n02_view(), _tools())
     assert "每一學分實習時數至多 80 小時" in fake.prompts[0]
+
+
+# ───── 「檢索工具正常執行」vs「已取得支持判定的實質證據」─────
+_ORG, _ORG_CITE = "R_ORG_QUALIFICATION", "SCH-IMPL-20250501:第5點"
+_NO_EVIDENCE = "未取得支持判定的獨立證據"
+
+
+def _org_review(monkeypatch, llm_reply, hit_prefixes=(), cites=(_ORG_CITE,)):
+    """只有一個條文判讀題；檢索固定回傳 cite 以 hit_prefixes 開頭的片段。"""
+    case = fakes.load_case("N02").model_copy(
+        update={"items": [CaseItem(item_id=_ORG, type=ItemType.RULE_TEXT, question="合作機構資格")]})
+    view = CheckView(case=case, applicable_doc_ids=[],
+                     exec_claims=[ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE])])
+    hits = [h for h in fakes.regs_search_full("合作機構", k=99) if h.cite.startswith(tuple(hit_prefixes))]
+    assert bool(hits) == bool(hit_prefixes)
+    if llm_reply:
+        monkeypatch.setattr(llm_steps, "llm", ScriptedLLM({"queries": {}}, {"reviews": [
+            {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": list(cites),
+             "error_type": "NONE", "feedback": "符合", "added_cites": []}]}))
+    else:
+        _no_llm(monkeypatch)
+    out = run_checker(view, _with_search(lambda q, k=5: hits))
+    assert out.search_ok is True          # 五種情況檢索工具都正常，單看 search_ok 分不出來
+    return _rev(out, _ORG)
+
+
+@pytest.mark.parametrize(("llm_reply", "hit_prefixes", "reason"), [
+    (False, (), "沒有可用的檢索片段"),                      # 組員回報的情況
+    (False, (_ORG_CITE,), "檢索片段未經 LLM 判讀"),      # 有片段但沒人讀，也不算證據
+    (True, (), "沒有可用的檢索片段"),
+    (True, ("MOE-LAW-COOP-20250623:",), "判定條號不在檢索片段中"),
+])
+def test_no_evidence_is_noted_even_when_search_ok(monkeypatch, llm_reply, hit_prefixes, reason):
+    r = _org_review(monkeypatch, llm_reply, hit_prefixes)
+    assert _NO_EVIDENCE in r.feedback and reason in r.feedback
+    assert r.verdict == Verdict.PASS and r.agrees is True   # 只加註，不改判定
+
+
+def test_evidence_when_llm_cites_own_snippet(monkeypatch):
+    assert _NO_EVIDENCE not in _org_review(monkeypatch, True, (_ORG_CITE,)).feedback
+
+
+def test_llm_without_cites_is_not_evidence(monkeypatch):
+    assert "判定條號不在檢索片段中" in _org_review(monkeypatch, True, (_ORG_CITE,), cites=()).feedback
+
+
+def test_rule_check_result_counts_as_evidence(monkeypatch):
+    """門檻題由規則程式獨立重算，LLM 掛掉、零命中仍有實質依據。"""
+    _no_llm(monkeypatch)
+    out = run_checker(_view("N02", _n02_wrong_claims()), _with_search(_search_empty))
+    assert all(_NO_EVIDENCE not in r.feedback for r in out.reviews)

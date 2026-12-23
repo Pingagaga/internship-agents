@@ -9,9 +9,10 @@
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
-from common.contracts import CheckOutput, CheckView, ClaimSummary, ErrorType, Review, Verdict
+from common.contracts import (CheckOutput, CheckView, ClaimSummary, ErrorType, Review, SearchHit,
+                              Verdict)
 
 from .llm_steps import LLMDown, judge, make_queries, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
@@ -27,8 +28,27 @@ def _targets(view: CheckView) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def evidence_gap(f: ItemFinding, llm_verdict: Optional[Verdict], llm_cites: list[str],
+                 hits: Sequence[SearchHit]) -> str:
+    """查核代理是否自己取得支持判定的證據：有 → 空字串；沒有 → 原因。
+
+    與 search_ok（檢索工具有沒有正常執行）無關。只有兩種情況算有證據：
+    規則程式算出結果；或 LLM 有判定，且判定條號出現在本要件自己檢索到的片段。
+    條號查核只證明執行代理的條號存在、效力正常，不算支持判定的證據。
+    """
+    if f.rule_verdict is not None:
+        return ""
+    if not hits:
+        return "沒有可用的檢索片段"
+    if llm_verdict is None:
+        return "檢索片段未經 LLM 判讀"
+    if not any(covers(llm_cites, canon_cite(h.cite)) for h in hits if h.cite):
+        return "判定條號不在檢索片段中"
+    return ""
+
+
 def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
-                 llm_note: str = "") -> Review:
+                 llm_note: str = "", hits: Sequence[SearchHit] = ()) -> Review:
     """把程式查核結果（與 LLM 判定，若有）合併成一筆 Review。
 
     合併規則（程式為主）：
@@ -37,6 +57,7 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     - 其餘採 LLM 判定；沒有 LLM 時用程式判定。
     - 條號一律再過 citation_verify，不存在或已修正的刪除。
     - error_type：程式查到的錯誤優先，其次才是 LLM 給的。
+    - 沒有取得支持判定的獨立證據 → feedback 加註，不改判定（DISPUTED 本來就轉人工，不加註）。
     """
     p_verdict, p_cites = program_verdict(f, verify)
     exec_cites = [canon_cite(c) for c in (f.claim.cites if f.claim else [])]
@@ -85,7 +106,9 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     else:
         err = ErrorType.NONE
 
-    fb_parts = list(f.notes) + ([llm_fb] if llm_fb else []) + ([llm_note] if llm_note else [])
+    gap = evidence_gap(f, llm_verdict, llm_cites, hits)
+    gap_note = f"未取得支持判定的獨立證據（{gap}）" if gap and verdict != Verdict.DISPUTED else ""
+    fb_parts = [*f.notes, llm_fb, llm_note, gap_note]
     feedback = scrub("；".join(p for p in fb_parts if p)) or ("同意執行代理的判定" if agrees else "")
     return Review(item_id=f.item_id, agrees=agrees, verdict=verdict, cites=cites,
                   error_type=err, feedback=feedback, added_cites=added)
@@ -150,6 +173,6 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         llm_note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
         # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
         note = "；".join(n for n in (search.note(i), llm_note) if n)
-        reviews.append(build_review(findings[i], verify, item, note))
+        reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, [])))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
                        search_ok=search.ok)

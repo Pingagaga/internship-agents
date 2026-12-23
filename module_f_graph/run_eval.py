@@ -12,7 +12,7 @@ from time import perf_counter
 from pydantic import TypeAdapter
 
 from common import llm
-from common.contracts import Case, Claim, Confidence, ItemType, Verdict
+from common.contracts import Case, Claim, Confidence, Verdict
 
 from .adjudicate import overall_verdict
 from .citations import clean_cites
@@ -24,10 +24,6 @@ from .loader import load_modules
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("baseline", "executor", "checker", "full", "checker_no_rule")
 _CLAIMS = TypeAdapter(list[Claim])
-_NEUTRAL_THRESHOLD_QUESTIONS = {
-    "R_HOURS_PER_CREDIT": "請查核每學分實習時數上限",
-    "R_HOURS_PER_TERM": "請查核單學期實習總時數上限",
-}
 NO_RULE_LIVE_BLOCK = "AblationPromptContractRequired"
 
 
@@ -116,25 +112,12 @@ def _predictions(outputs, doc_ids: set[str]) -> dict[str, Prediction]:
     return results
 
 
-def _neutral_threshold_case(case: Case) -> Case:
-    """只替換消融組的門檻要件說明，保留案件事實與要件代號。"""
-    neutral_items = [
-        item.model_copy(update={
-            "question": _NEUTRAL_THRESHOLD_QUESTIONS.get(item.item_id, "請查核本要件的適用門檻"),
-        }) if item.type == ItemType.THRESHOLD else item
-        for item in case.items
-    ]
-    return case.model_copy(update={"items": neutral_items}, deep=True)
-
-
 def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
     result = Run(case.case_id, mode)
-    if mode == "checker_no_rule":
-        if live:
-            # D 的固定檢索同義詞仍含門檻，不能作為盲測。
-            result.error = NO_RULE_LIVE_BLOCK
-            return result
-        case = _neutral_threshold_case(case)
+    if mode == "checker_no_rule" and live:
+        # 等 D 的查詢與提示通過離線驗證後，才可執行正式消融。
+        result.error = NO_RULE_LIVE_BLOCK
+        return result
     limit = (1 if mode == "baseline" else CALL_LIMIT) if live else 0
     with _RUN_LOCK, _call_budget(limit, result):
         before, started = len(llm.CALLS), perf_counter()

@@ -45,12 +45,42 @@ class _State(TypedDict, total=False):
     log: list[LogEntry]
 
 
-def _shared_view(state: _State) -> dict:
+_NEUTRAL_QUESTIONS = {
+    "R_HOURS_PER_CREDIT": "每學分實習時數應符合哪些規定？",
+    "R_HOURS_PER_TERM": "單學期實習總時數應符合哪些規定？",
+}
+
+
+def _neutral_agent_case(case: Case) -> Case:
+    """只傳結構化案件事實，避免原文、擷取敘述或題目預先提供法規答案。"""
+    neutral = case.model_copy(deep=True)
+    neutral.raw_text = ""
+    # N02 只需要已知系所身分；不傳模型擷取的任意文字。
+    if neutral.student.dept != "資訊管理學系":
+        neutral.student.dept = ""
+    internship = neutral.internship
+    internship.org_name = ""
+    internship.job_description = ""
+    internship.facts = [
+        f"{name} {value:g} {unit}"
+        for name, value, unit in (
+            ("申請學分", internship.credits, "學分"),
+            ("實習總時數", internship.hours, "小時"),
+        )
+        if value is not None
+    ]
+    for item in neutral.items:
+        item.question = _NEUTRAL_QUESTIONS.get(item.item_id, "本要件應符合哪些規定？")
+    return neutral
+
+
+def _shared_view(state: _State, *, rule_check_enabled: bool) -> dict:
     return {
-        "case": state["case"],
+        "case": state["case"] if rule_check_enabled else _neutral_agent_case(state["case"]),
         "applicable_doc_ids": state["applicable_doc_ids"],
-        "conflicts": state["conflicts"],
-        "rule_results": state["rule_results"],
+        # 衝突摘要與規則公式可包含門檻，消融組須自行檢索原文。
+        "conflicts": state["conflicts"] if rule_check_enabled else [],
+        "rule_results": state["rule_results"] if rule_check_enabled else [],
     }
 
 
@@ -146,7 +176,8 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
 
     def executor(state):
         policy = config["executor"]
-        view = ExecView.model_validate(_select(_shared_view(state), policy["sees"])).model_copy(deep=True)
+        data = _shared_view(state, rule_check_enabled=rule_check_enabled)
+        view = ExecView.model_validate(_select(data, policy["sees"])).model_copy(deep=True)
         applicable_doc_ids = tuple(state["applicable_doc_ids"])
 
         def regs_search(query: str, k: int = 5):
@@ -161,7 +192,7 @@ def _build_graph(case_id, use_fakes, *, interactive: bool, stop_after=None, rule
 
     def checker(state):
         policy = config["checker"]
-        data = _shared_view(state)
+        data = _shared_view(state, rule_check_enabled=rule_check_enabled)
         data.update(
             exec_claims=[
                 ClaimSummary(

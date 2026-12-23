@@ -614,3 +614,29 @@ def test_queries_empty_when_no_search_tool(monkeypatch):
     tools = _tools()
     del tools["regs_search_full"]
     assert run_checker(_view("N02", _n02_claims()), tools).queries == []
+
+
+# ───── 條文判讀題：事實對照與判定不可矛盾 ─────
+@pytest.mark.parametrize(("item_type", "result", "verdict", "agrees"), [
+    (ItemType.RULE_TEXT, "待確認", Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, "不符", Verdict.INSUFFICIENT, False),
+    (ItemType.RULE_TEXT, "符合", Verdict.PASS, True),
+    (ItemType.DOCUMENT, "待確認", Verdict.PASS, True),
+])
+def test_pass_must_match_fact_checks(monkeypatch, item_type, result, verdict, agrees):
+    item, cite = "R_ORG_QUALIFICATION", "SCH-IMPL-20250501:第4點"
+
+    def fake(prompt, kind="", **kw):
+        if kind == "查核-查詢":
+            return _json.dumps({"queries": {item: ["查詢一", "查詢二"]}}, ensure_ascii=False)
+        return _json.dumps({"reviews": [{
+            "item_id": item, "fact_checks": [{"fact": "測試事實", "cite": cite, "result": result}],
+            "agrees": True, "verdict": "PASS", "cites": [cite], "error_type": "NONE", "feedback": "同意",
+        }]}, ensure_ascii=False)
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    view = _view("N02", [ClaimSummary(item_id=item, verdict=Verdict.PASS, cites=[cite])])
+    view.case.items = [CaseItem(item_id=item, type=item_type)]
+    review = _rev(run_checker(view, _tools()), item)
+    assert (review.verdict, review.agrees) == (verdict, agrees)
+    assert ("測試事實" in review.feedback) is (not agrees)
+    assert cite in review.cites

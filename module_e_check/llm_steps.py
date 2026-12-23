@@ -259,7 +259,7 @@ def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
         program_block="\n".join(prog_lines),
         snippet_block="\n".join(snip_lines),
         item_ids="、".join(targets))
-    data = call_json(prompt, kind="查核-判定", max_new_tokens=4096)
+    data = call_json(prompt, kind="查核-判定", max_new_tokens=8192)
     if data is None:
         return None
     out: dict[str, dict] = {}

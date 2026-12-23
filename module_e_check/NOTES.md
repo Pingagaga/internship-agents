@@ -173,3 +173,12 @@ feedback 是給人看的，F 不應該比對文字。建議：
 已在暫存副本試做（未提交）：上表前四種降為 MEDIUM，最後一種維持 HIGH。F 有 3 個測試需配合調整：`test_first_round_agreement_confidence_requires_successful_search[True-HIGH-None]`、`test_real_checker_zero_hits_still_requires_valid_rule_text_citation[第5點-PASS-HIGH]`、`test_calibration_counts_labeled_high_results`。
 
 驗證：E 測試 39 passed（新增 7 個）；LLM 為模擬，未用真金鑰執行。
+
+> 2026-12-23 更新：F 已在 main 將條文判讀題的信心上限改為 MEDIUM（只有規則程式可重算的門檻題能給 HIGH），上表的誤判 HIGH 已不會發生。提案 6 的用途因此改為：讓「有實質證據」的條文判讀題恢復 HIGH；需調整的 F 測試以最新 main 為準。
+
+## 2026-12-23：第二輪 LLM 失敗時不再變成同意
+
+- 現象：第一輪 E 判 FAIL、執行代理判 PASS，第二輪 LLM 失敗 → 最終 PASS、MEDIUM。
+- 原因：第二輪的程式備援也沿用執行代理的判定，回傳 `agrees=True`，F 視為收斂。
+- 修改（只改 `module_e_check/`）：第二輪該要件沒有合法的 LLM 判定（無法呼叫、無法解析、漏掉要件、判定代碼不合法）時，保留爭點卡的 `check_verdict` 與 `check_cites`（條號仍過 `citation_verify`），`agrees=False`，feedback 註明「爭點未能重新查核，沿用上一輪查核判定」，由 F 轉人工。有規則程式結果的門檻題、系級與上位衝突維持原規則。
+- 驗證：E 測試 45 passed（新增 6 個）；用 F 實際流程（A～D 為 fakes、LLM 為模擬）確認結果由 PASS、MEDIUM 改為 DISPUTED、LOW。

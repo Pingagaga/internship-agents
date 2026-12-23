@@ -532,3 +532,45 @@ def test_rule_check_result_counts_as_evidence(monkeypatch):
     _no_llm(monkeypatch)
     out = run_checker(_view("N02", _n02_wrong_claims()), _with_search(_search_empty))
     assert all(_NO_EVIDENCE not in r.feedback for r in out.reviews)
+
+
+# ───── 第二輪沒有 LLM 判定時，不可改為沿用執行代理的判定 ─────
+def _round2_org(monkeypatch, llm, check_verdict=Verdict.FAIL):
+    case = fakes.load_case("N02").model_copy(
+        update={"items": [CaseItem(item_id=_ORG, type=ItemType.RULE_TEXT, question="合作機構資格")]})
+    card = DisputeCard(item_id=_ORG, exec_verdict=Verdict.PASS, exec_cites=[_ORG_CITE],
+                       check_verdict=check_verdict, check_cites=["SCH-IMPL-20250501:第4點", "FAKE-DOC:第1條"],
+                       diff_type=DiffType.ARTICLE, round=1)
+    view = CheckView(case=case, applicable_doc_ids=[], round=2, dispute_cards=[card],
+                     exec_claims=[ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE])])
+    if llm is None:
+        _no_llm(monkeypatch)
+    else:
+        monkeypatch.setattr(llm_steps, "llm", llm)
+    return _rev(run_checker(view, _tools()), _ORG)
+
+
+@pytest.mark.parametrize("replies", [
+    None,                                                          # LLM 無法呼叫
+    ({"queries": {}}, "不是 JSON"),                                 # 判定無法解析
+    ({"queries": {}}, {"reviews": []}),                            # 漏掉此要件
+    ({"queries": {}}, {"reviews": [{"item_id": _ORG, "agrees": True, "verdict": "??"}]}),  # 判定代碼不合法
+])
+def test_round2_without_llm_verdict_keeps_round1_verdict(monkeypatch, replies):
+    r = _round2_org(monkeypatch, ScriptedLLM(*replies) if replies else None)
+    assert r.verdict == Verdict.FAIL and r.agrees is False
+    assert r.cites == ["SCH-IMPL-20250501:第4點"]                   # 上一輪條號仍要過 citation_verify
+    assert "沿用上一輪查核判定" in r.feedback
+
+
+def test_round2_without_llm_never_converges_on_same_verdict(monkeypatch):
+    """上一輪判定相同但對條號有異議：沒有重查就不算解決爭點。"""
+    r = _round2_org(monkeypatch, None, check_verdict=Verdict.PASS)
+    assert r.verdict == Verdict.PASS and r.agrees is False
+
+
+def test_round2_llm_can_still_change_verdict(monkeypatch):
+    r = _round2_org(monkeypatch, ScriptedLLM({"queries": {}}, {"reviews": [
+        {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": [_ORG_CITE], "error_type": "NONE",
+         "feedback": "重查後同意", "added_cites": []}]}))
+    assert r.verdict == Verdict.PASS and r.agrees is True

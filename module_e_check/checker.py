@@ -5,14 +5,15 @@
   第一層（程式）完整性 → 第二層 a 條號查核、b 數值查核（程式）
   → c 獨立檢索（LLM 產查詢、程式檢索）→ d 判定（LLM）→ 輸出後再驗一次條號。
 第二輪（view.round == 2）只重查 dispute_cards 上的要件。
-沒有 GOOGLE_API_KEY 或 LLM 失敗時，退回只用程式查核的結果，feedback 會註明。
+沒有 GOOGLE_API_KEY 或 LLM 失敗時，退回只用程式查核的結果，feedback 會註明；
+第二輪則保留上一輪的查核判定，不改為同意。
 """
 from __future__ import annotations
 
 from typing import Optional, Sequence
 
-from common.contracts import (CheckOutput, CheckView, ClaimSummary, ErrorType, Review, SearchHit,
-                              Verdict)
+from common.contracts import (CheckOutput, CheckView, ClaimSummary, DisputeCard, ErrorType, Review,
+                              SearchHit, Verdict)
 
 from .llm_steps import LLMDown, judge, make_queries, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
@@ -48,7 +49,8 @@ def evidence_gap(f: ItemFinding, llm_verdict: Optional[Verdict], llm_cites: list
 
 
 def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
-                 llm_note: str = "", hits: Sequence[SearchHit] = ()) -> Review:
+                 llm_note: str = "", hits: Sequence[SearchHit] = (),
+                 card: Optional[DisputeCard] = None) -> Review:
     """把程式查核結果（與 LLM 判定，若有）合併成一筆 Review。
 
     合併規則（程式為主）：
@@ -57,6 +59,8 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     - 其餘採 LLM 判定；沒有 LLM 時用程式判定。
     - 條號一律再過 citation_verify，不存在或已修正的刪除。
     - error_type：程式查到的錯誤優先，其次才是 LLM 給的。
+    - 第二輪（有爭點卡）沒有 LLM 判定 → 沿用上一輪查核判定且 agrees=False；爭點沒有重查，
+      不可改用程式判定（那會沿用執行代理的判定，變成假的收斂）。
     - 沒有取得支持判定的獨立證據 → feedback 加註，不改判定（DISPUTED 本來就轉人工，不加註）。
     """
     p_verdict, p_cites = program_verdict(f, verify)
@@ -78,6 +82,12 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
         llm_added = verify.valid([str(c) for c in llm_item.get("added_cites") or []])
         llm_fb = str(llm_item.get("feedback") or "")
 
+    # 第二輪沒有 LLM 判定：爭點未重查，保留上一輪的判定與條號
+    unresolved = (card is not None and llm_verdict is None
+                  and f.rule_verdict is None and not f.force_disputed)
+    if unresolved:
+        p_verdict, p_cites = card.check_verdict, verify.valid(card.check_cites)
+
     # 判定
     if f.rule_verdict is not None or f.force_disputed or llm_verdict is None:
         verdict = p_verdict
@@ -93,7 +103,7 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
              if not covers(exec_cites, c)]
 
     # 是否同意
-    agrees = (f.claim is not None and verdict == f.claim.verdict and not f.errors
+    agrees = (not unresolved and f.claim is not None and verdict == f.claim.verdict and not f.errors
               and llm_agrees is not False and llm_err in (None, ErrorType.NONE))
 
     # 錯誤類型
@@ -108,7 +118,8 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
 
     gap = evidence_gap(f, llm_verdict, llm_cites, hits)
     gap_note = f"未取得支持判定的獨立證據（{gap}）" if gap and verdict != Verdict.DISPUTED else ""
-    fb_parts = [*f.notes, llm_fb, llm_note, gap_note]
+    keep_note = "爭點未能重新查核，沿用上一輪查核判定" if unresolved else ""
+    fb_parts = [*f.notes, llm_fb, llm_note, keep_note, gap_note]
     feedback = scrub("；".join(p for p in fb_parts if p)) or ("同意執行代理的判定" if agrees else "")
     return Review(item_id=f.item_id, agrees=agrees, verdict=verdict, cites=cites,
                   error_type=err, feedback=feedback, added_cites=added)
@@ -173,6 +184,7 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         llm_note = "" if item is not None else ("；".join(notes) or "LLM 未對此要件輸出判定（僅程式查核）")
         # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
         note = "；".join(n for n in (search.note(i), llm_note) if n)
-        reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, [])))
+        reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, []),
+                                    cards.get(i)))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
                        search_ok=search.ok)

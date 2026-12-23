@@ -7,7 +7,10 @@ from unittest.mock import Mock
 import pytest
 
 from common import llm
+from common.contracts import Conflict
+from module_c_io import preprocess
 from module_f_graph.eval_reports import complete_token_sum, write_reports
+from module_f_graph.graph import _build_graph, _initial_state
 from module_f_graph.run_eval import NO_RULE_LIVE_BLOCK, Run, _call_budget, _evaluate, run_evaluation
 from stubs import fakes
 
@@ -71,6 +74,89 @@ def test_fake_evaluation_runs_distinct_modes_and_writes_reports(tmp_path, monkey
     assert hours["verdict_ok"] == hours["citation_ok"] == "True"
     assert [row["confidence"] for row in _csv(path / "confidence.csv")] == ["HIGH", "MEDIUM"]
     assert "N02 關閉 rule_check" in (path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_no_rule_projects_c_output_only_at_agent_boundary(monkeypatch):
+    case = fakes.load_case("N02")
+    payload = case.model_dump(mode="json", include={"student", "internship", "attachments"})
+    leaked = "每學分 80 小時、單學期七百二十小時，預填 FAIL"
+    # These are free-text fields C can copy from an application or a model response.
+    payload["student"]["dept"] = leaked
+    payload["internship"].update(org_name=leaked, job_description=leaked, facts=[leaked])
+    monkeypatch.setattr(preprocess, "llm_json", lambda *args, **kwargs: payload)
+    raw = f"{case.raw_text}\n{leaked}"
+    extracted = preprocess.case_extract(raw, case.case_id)
+    original = extracted.model_dump()
+    monkeypatch.setattr(fakes, "case_extract", Mock(return_value=extracted))
+    conflict = Conflict(conflict_id="C_TEST", topic=leaked, summary=leaked,
+                        item_ids=["R_HOURS_PER_CREDIT"],
+                        cites=["SCH-IMPL-20250501:第4點"])
+    monkeypatch.setattr(fakes, "rule_conflict", Mock(return_value=[conflict]))
+    real_rule = Mock(wraps=fakes.rule_check)
+    monkeypatch.setattr(fakes, "rule_check", real_rule)
+
+    views = {}
+    original_executor, original_checker = fakes.run_executor, fakes.run_checker
+    rule_text = "八十小時"
+
+    def inspect(view, tools, agent):
+        views[agent] = view
+        if "rule_check" in tools:
+            assert view.case.model_dump() == original
+            assert view.conflicts == [conflict]
+            assert view.rule_results
+            return
+
+        actual = view.case
+        serialized = view.model_dump_json()
+        assert not view.conflicts and not view.rule_results
+        assert all(word not in serialized for word in (
+            "80 小時", "80小時", "八十小時", "720 小時", "720小時", "七百二十小時", "預填",
+        ))
+        assert actual.raw_text == ""
+        assert actual.internship.credits == 6 and actual.internship.hours == 600
+        assert actual.internship.facts == ["申請學分 6 學分", "實習總時數 600 小時"]
+        assert actual.attachments == extracted.attachments
+        assert actual.case_id == extracted.case_id
+        assert view.applicable_doc_ids
+        questions = {item.item_id: item.question for item in actual.items}
+        assert questions["R_HOURS_PER_CREDIT"] == "每學分實習時數應符合哪些規定？"
+        assert questions["R_HOURS_PER_TERM"] == "單學期實習總時數應符合哪些規定？"
+        query = questions["R_HOURS_PER_CREDIT"]
+        if agent == "executor":
+            assert set(tools) == {"regs_search"}
+            hits = tools["regs_search"](query)
+        else:
+            assert set(tools) == {"regs_search_full", "citation_verify"}
+            assert all(set(claim.model_dump()) == {"item_id", "verdict", "cites"}
+                       for claim in view.exec_claims)
+            hits = tools["regs_search_full"](query)
+        assert any(rule_text in hit.text for hit in hits)
+
+    def executor(view, tools):
+        inspect(view, tools, "executor")
+        return original_executor(view, tools)
+
+    def checker(view, tools):
+        inspect(view, tools, "checker")
+        return original_checker(view, tools)
+
+    monkeypatch.setattr(fakes, "run_executor", executor)
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    modes = set("ABCDE")
+    graph = _build_graph(case.case_id, modes, interactive=False, stop_after="checker",
+                         rule_check_enabled=False)
+    state = graph.invoke(_initial_state(raw))
+    assert set(views) == {"executor", "checker"}
+    assert not real_rule.called
+    assert state["case"].model_dump() == extracted.model_dump() == original
+
+    views.clear()
+    full = _build_graph(case.case_id, modes, interactive=False)
+    full_state = full.invoke(_initial_state(raw))
+    assert set(views) == {"executor", "checker"}
+    assert real_rule.called and full_state["final"].case_id == case.case_id
+    assert full_state["case"].model_dump() == extracted.model_dump() == original
 
 
 def test_live_no_rule_stops_before_loading_agents(monkeypatch):

@@ -344,6 +344,7 @@ def citation_verify(cite: str) -> CitationCheck:
     條號寫法不同（第四點第二款／第4點第2款）但指到同一條會對上。
     exists 只有在完整條號可確認時才為 True。若只找到父條文，回報
     parent_exists=True、exact_exists=False，避免以父條文代替不存在的子項。
+    反過來，規章庫只存了下層小段時，它們的上層條號算存在。
     """
     doc_id, art = _canon_cite(cite)
     hits = _get_chunks_by_cite(f"{doc_id}:{art}") if art else []
@@ -359,7 +360,11 @@ def citation_verify(cite: str) -> CitationCheck:
         return 0 if found == art else 1 if art.startswith(found) else 2
 
     best = min(hits, key=closeness)
-    exact = any(parse_cite(c.cite)[1] == art for c in hits)
+    # 條號完全相同，或規章庫只存了它底下的小段（查第6-2條，庫裡是第6-2條第1項第1款），都算存在。
+    # 後者必須以單位結尾，否則沒寫完的「第4」會被當成第4點的上層。
+    complete = art.endswith(("條", "點", "項", "款", "目"))
+    exact = any(found == art or (complete and found.startswith(art))
+                for found in (parse_cite(c.cite)[1] for c in hits))
     parent_only = not exact and any(art.startswith(parse_cite(c.cite)[1]) for c in hits)
     if parent_only:
         # A 的點級切塊仍包含款次文字；確認每個額外層級的標記確實在原文中。

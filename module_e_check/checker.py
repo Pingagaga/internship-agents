@@ -21,7 +21,8 @@ from .llm_steps import LLMDown, fallback_queries, judge, make_queries, numbered_
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
                              program_verdict, required_added, scrub)
 
-_FACT_NO = re.compile(r"\s*F\s*(\d+)", re.I)
+# 事實編號：「F1.」「【F1】」「(F1)」，或整格只寫數字；「2 學分」這類開頭的數字不算
+_FACT_NO = re.compile(r"[\s\[(【「]*F\s*(\d+)|\s*(\d+)\s*$", re.I)
 
 
 def _targets(view: CheckView) -> list[str]:
@@ -59,17 +60,35 @@ def listed_facts(llm_item: dict) -> list[dict]:
 
 
 def _result(check: dict) -> str:
-    return str(check.get("result") or "").strip()
+    """模型填的結果；去掉前後的標點與空白，避免「符合。」被當成不符合。"""
+    return str(check.get("result") or "").strip(" \t\r\n。．.，,「」『』\"'")
+
+
+def _fact_no(check: dict, facts: Mapping[int, str]) -> Optional[int]:
+    """這筆回答對應的事實編號；沒寫編號但照抄事實原文也算。對不到回 None。"""
+    text = unicodedata.normalize("NFKC", str(check.get("fact") or ""))
+    m = _FACT_NO.match(text)
+    if m:
+        return int(m.group(1) or m.group(2))
+    plain = "".join(text.split())
+    return next((n for n, t in facts.items()
+                 if "".join(unicodedata.normalize("NFKC", t).split()) == plain), None)
 
 
 def missing_facts(llm_item: dict, facts: Mapping[int, str]) -> list[str]:
     """模型沒有回答的事實編號（facts 由程式編號）。"""
-    answered = set()
-    for c in listed_facts(llm_item):
-        m = _FACT_NO.match(unicodedata.normalize("NFKC", str(c.get("fact") or "")))
-        if m:
-            answered.add(int(m.group(1)))
+    answered = {_fact_no(c, facts) for c in listed_facts(llm_item)}
     return [f"F{n}. {text}" for n, text in facts.items() if n not in answered]
+
+
+def merge_refill(first: dict, second: dict, facts: Mapping[int, str]) -> dict:
+    """採用補填後的判定；補填時沒有重答的編號，保留第一次的回答（模型可能只回答漏掉的那幾條）。
+
+    會補填代表第一次沒有「不符」或「待確認」，所以保留的只會是「符合」「無關」。
+    """
+    redone = {_fact_no(c, facts) for c in listed_facts(second)}
+    kept = [c for c in listed_facts(first) if _fact_no(c, facts) not in redone | {None}]
+    return {**second, "fact_checks": kept + listed_facts(second)}
 
 
 def needs_refill(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> bool:
@@ -265,8 +284,7 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
             refilled = judge(view, missing, findings, cards, search, verify, refill=True) or {}
         except LLMDown:
             refilled = {}
-        judged.update({i: r for i, r in refilled.items() if listed_facts(r)
-                       and len(missing_facts(r, facts)) <= len(missing_facts(judged[i], facts))})
+        judged.update({i: merge_refill(judged[i], r, facts) for i, r in refilled.items() if listed_facts(r)})
 
     reviews = []
     for i in targets:

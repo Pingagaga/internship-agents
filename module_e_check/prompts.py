@@ -86,5 +86,5 @@ FALLBACK_QUERY_SUFFIX = {
     "FACT": "勞務提供 工作事實 僱傭關係 認定",
 }
 
-# 條文判讀題判 PASS 卻沒有列出事實對照時，補問一次用（接在 round_hint 後面）
+# 條文判讀題判 PASS 卻漏答事實編號時，補問一次用（接在 round_hint 後面）
 REFILL_HINT = "\n※ 上一次輸出的 fact_checks 有漏填的編號，或沒有核對任何事實。請依規則 11 重新查核，每個編號都要填寫，再依對照結果決定 verdict；不必維持上一次的判定。\n"

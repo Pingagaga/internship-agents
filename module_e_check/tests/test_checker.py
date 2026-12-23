@@ -814,3 +814,34 @@ def test_full_width_number_is_accepted(monkeypatch):
     rows = _numbered(("Ｆ１．", _ORG_CITE, "符合"), ("F 2：", "", " 無關 "))
     r, prompts = _run_numbered(monkeypatch, _facts_reply(checks=rows))
     assert r.agrees is True and len(prompts) == 2
+
+
+@pytest.mark.parametrize(("second", "verdict", "agrees"), [
+    (_facts_reply(checks=_numbered(("F3.", _ORG_CITE, "符合"))), Verdict.PASS, True),
+    (_facts_reply("FAIL", _numbered(("F3.", _ORG_CITE, "不符"))), Verdict.FAIL, False),
+    (_facts_reply(checks=_numbered(("F3.", _ORG_CITE, "不符"))), Verdict.INSUFFICIENT, False),
+])
+def test_refill_may_answer_only_the_missing_number(monkeypatch, second, verdict, agrees):
+    """補問時只回答漏掉的那一條：要和第一次的回答合併，不可整份丟掉。"""
+    first = _facts_reply(checks=_numbered(("F1.", _ORG_CITE, "符合"), ("F2.", "", "無關")))
+    r, _ = _run_numbered(monkeypatch, first, second, facts=["甲事實", "乙事實", "丙事實"])
+    assert (r.verdict, r.agrees) == (verdict, agrees)
+    assert "未核對" not in r.feedback
+
+
+@pytest.mark.parametrize("rows", [
+    _numbered(("F1.", _ORG_CITE, "符合。"), ("F2.", "", "「無關」")),
+    _numbered(("【F1】", _ORG_CITE, "符合"), ("(F2)", "", "無關")),
+    [{"fact": 1, "cite": _ORG_CITE, "result": "符合"}, {"fact": "2", "cite": "", "result": "無關"}],
+    [{"fact": t, "cite": _ORG_CITE, "result": "符合"} for t in _CASE_FACTS],      # 照抄原文但沒寫編號
+])
+def test_format_differences_are_not_disagreement(monkeypatch, rows):
+    r, prompts = _run_numbered(monkeypatch, _facts_reply(checks=rows))
+    assert r.agrees is True and len(prompts) == 2
+
+
+def test_leading_quantity_is_not_a_fact_number(monkeypatch):
+    """「2 學分」開頭的數字不是編號。"""
+    rows = _numbered(("F1.", _ORG_CITE, "符合")) + [{"fact": "2 學分", "cite": "", "result": "無關"}]
+    _, prompts = _run_numbered(monkeypatch, _facts_reply(checks=rows), _facts_reply(checks=_ALL_OK))
+    assert len(prompts) == 3

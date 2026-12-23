@@ -1,8 +1,9 @@
 """E：查核代理的 LLM 步驟（第二層 c 獨立檢索、d 判定）。
 
-成本控制：每一輪最多 2 次 LLM 呼叫（產生查詢 1 次、判定 1 次）。
+成本控制：每一輪通常 2 次 LLM 呼叫（產生查詢 1 次、判定 1 次）；
+條文判讀題判 PASS 卻漏填事實對照時，補填 1 次，最多 3 次。
 這裡直接用 common.llm.llm(json_mode=True) 並自己解析，不用 llm_json：
-llm_json 解析失敗會自動再呼叫一次，會讓一輪超過 2 次。解析失敗時改用程式結果，不重試。
+llm_json 解析失敗會自動再呼叫一次，呼叫次數就無法控制。解析失敗時改用程式結果，不重試。
 檢索次數由程式寫死：每個要件 2 個查詢 × k=5。
 """
 from __future__ import annotations
@@ -16,11 +17,10 @@ from common.contracts import Case, CheckView, DisputeCard, ItemType, SearchHit
 from common.llm import Budget, llm
 
 from .program_checks import CiteVerifier, ItemFinding, canon_cite, item_desc
-from .prompts import FALLBACK_QUERY_SUFFIX, JUDGE_PROMPT, QUERY_PROMPT, ROUND2_HINTS
+from .prompts import FALLBACK_QUERY_SUFFIX, JUDGE_PROMPT, QUERY_PROMPT, REFILL_HINT, ROUND2_HINTS
 
 QUERIES_PER_ITEM = 2
 SEARCH_K = 5
-SNIPPET_CHARS = 350
 
 
 class LLMDown(Exception):
@@ -208,8 +208,12 @@ def run_search(search: Optional[Callable], queries: dict[str, list[str]]) -> Sea
 
 def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
           cards: dict[str, DisputeCard], search: SearchResult,
-          verify: CiteVerifier) -> Optional[dict[str, dict]]:
-    """LLM 判定一次，回傳 {item_id: 該要件的原始輸出 dict}；輸出無法解析回 None。"""
+          verify: CiteVerifier, refill: bool = False) -> Optional[dict[str, dict]]:
+    """LLM 判定一次，回傳 {item_id: 該要件的原始輸出 dict}；輸出無法解析回 None。
+
+    片段給全文：關鍵句可能在條文後段，截斷會讓模型看不到。
+    refill：targets 是漏填事實對照的要件，只重問這些；片段仍給本輪全部要件的（可跨要件使用）。
+    """
     # 條號查核區塊：執行代理條號、規則程式條號、衝突條號、爭點卡條號
     cites: list[str] = []
     for i in targets:
@@ -243,23 +247,23 @@ def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
         prog_lines.append(f"- {i}：" + "；".join(parts))
 
     snip_lines = []
-    for i in targets:
+    for i in (search.hits if refill else targets):
         snip_lines.append(f"〔{i}〕")
         for h in search.hits.get(i, []):
             snip_lines.append(f"<片段 cite=\"{h.cite}\" 層級=\"{h.level.value}\" 效力=\"{h.status.value}\" "
-                              f"文件=\"{h.doc_name}\">{h.text[:SNIPPET_CHARS]}</片段>")
+                              f"文件=\"{h.doc_name}\">{h.text}</片段>")
         line = search.prompt_line(i)
         if line:
             snip_lines.append(line)
 
     prompt = JUDGE_PROMPT.format(
-        round_hint=_round_hint(view), case_summary=case_summary(view.case),
+        round_hint=_round_hint(view) + (REFILL_HINT if refill else ""), case_summary=case_summary(view.case),
         claims_block="\n".join(_claim_line(findings[i], view.case) + _card_line(cards.get(i)) for i in targets),
         cite_block="\n".join(cite_lines) or "（無）",
         program_block="\n".join(prog_lines),
         snippet_block="\n".join(snip_lines),
         item_ids="、".join(targets))
-    data = call_json(prompt, kind="查核-判定", max_new_tokens=8192)
+    data = call_json(prompt, kind="查核-補填" if refill else "查核-判定", max_new_tokens=8192)
     if data is None:
         return None
     out: dict[str, dict] = {}

@@ -125,13 +125,45 @@ def test_transient_failure_retries_same_request(generate, monkeypatch, failure):
     assert llm.llm("synthetic prompt") == '{"ok": true}'
     assert generate.call_count == 2
     assert generate.call_args_list[0] == generate.call_args_list[1]
-    assert 1 <= sleep.call_args.args[0] <= 1.25
+    low, high = (2, 3) if getattr(failure, "code", None) == 503 else (1, 1.25)
+    assert low <= sleep.call_args.args[0] <= high
     assert len(llm.CALLS) == 1
     failed, = llm.FAILED_ATTEMPTS
     assert failed["status_code"] == getattr(failure, "code", None)
     assert failed["retry"] == 0 and failed["sec"] >= 0
     assert failed["total_tokens"] is None and failed["thoughts_tokens"] is None
     assert "synthetic prompt" not in str(failed)
+
+
+def test_busy_model_gets_longer_retries_without_using_request_budget(generate, monkeypatch):
+    sleep = Mock()
+    monkeypatch.setattr(llm.time, "sleep", sleep)
+    generate.side_effect = [api_error(503)] * 5 + [response(types.FinishReason.STOP)]
+    budget = llm.AttemptBudget(1)
+
+    with llm.attempt_budget(budget):
+        assert llm.llm("synthetic prompt") == '{"ok": true}'
+
+    assert (budget.attempts, budget.busy) == (1, 5)
+    waits = [call.args[0] for call in sleep.call_args_list]
+    assert waits == sorted(waits) and 50 <= sum(waits) <= 55
+    assert len(llm.FAILED_ATTEMPTS) == 5
+
+
+def test_busy_model_stops_after_bounded_attempts(generate, monkeypatch):
+    monkeypatch.setattr(llm.time, "sleep", Mock())
+    generate.side_effect = api_error(503)
+    with pytest.raises(errors.ServerError):
+        llm.llm("synthetic prompt")
+    assert generate.call_count == 6
+
+    generate.reset_mock()
+    with llm.attempt_budget(llm.AttemptBudget(2)):
+        with pytest.raises(errors.ServerError):
+            llm.llm("synthetic prompt")
+        with pytest.raises(llm.Budget, match="模型忙線"):
+            llm.llm("synthetic prompt")
+    assert generate.call_count == 6
 
 
 def test_three_failures_exhaust_transport_retries(generate, monkeypatch):

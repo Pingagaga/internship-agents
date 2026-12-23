@@ -90,7 +90,7 @@ python -m module_f_graph.demo --evidence MOE-LAW-COOP-20250623#30
 
 - **案例**：預設是 `module_f_graph/demo_cases/D02.txt`（虛構）。`--case` 可換成同資料夾的其他案例或文字檔路徑。
 - **所需時間**：尚未實測。第一次執行還要下載 Embedding 模型。
-- **模型與外部服務**：Gemini API（預設 `gemini-3.6-flash`，可用環境變數 `LLM_MODEL` 更換）；Embedding 為本機 `BAAI/bge-m3`，第一次從 Hugging Face 下載。每案最多送出 12 次模型請求，含重試。
+- **模型與外部服務**：Gemini API（預設 `gemini-3.6-flash`，可用環境變數 `LLM_MODEL` 更換）；Embedding 為本機 `BAAI/bge-m3`，第一次從 Hugging Face 下載。每案最多 12 次模型請求，含重試；模型忙線（503）時會自動等待再試，每個請求最多 6 次，不計入這 12 次，全案最多 24 次。
 - **第二輪**：只有兩個代理判定不一致時才會發生，正式執行不保證每次都有。沒有進入第二輪時，畫面會提醒。
 
 ### 執行紀錄怎麼看

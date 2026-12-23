@@ -57,8 +57,8 @@ _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
         "就業服務法 工作許可 勞務提供 工作事實",
     ),
     "R_INSURANCE": (
-        "實習 保險 傷害保險 團體意外險 團體傷害保險 學生團體平安保險 勞工保險 健保 勞退",
-        "薪資與保險 企業自訂 學系編列經費 實習合約 勞務提供",
+        "實習費用與保險 傷害保險 傷害醫療險 團體傷害保險 學系自行編列經費 勞工保險",
+        "實習之薪資與保險由各企業自訂 學生團體平安保險 勞健保 勞退",
     ),
     "R_ORG_QUALIFICATION": (
         "合作機構 條件 依法設立 登記 重大職業災害 勞動基準法 派遣業務",
@@ -69,8 +69,8 @@ _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
         "專科以上學校產學合作實施辦法 契約 保險 權利義務",
     ),
     "R_EMPLOYMENT_NATURE": (
-        "僱傭關係 非僱傭 學習訓練以外 勞務提供 工作事實 實習契約",
-        "遲到 扣津貼 KPI考核 指揮監督 從屬性 勞工保險 勞健保 勞退",
+        "從事學習訓練以外之勞務提供或工作事實 產學合作書面契約 團體傷害保險 勞工職業災害保險",
+        "僱傭關係 非僱傭 遲到 扣津貼 KPI考核 指揮監督 實習契約",
     ),
 }
 
@@ -84,15 +84,15 @@ EXECUTOR_PROMPT_TEMPLATE = """你是「輔仁大學資管系校外實習資格�
 
 【小組審查規則】
 1. 規章優先順序：以系級（DEPT）規定為主；系級未規定之事項依校級（SCHOOL）；校級亦未規定時依教育部（MOE_LAW / MOE_GUIDE）。
-2. 正式法規優先：同一事項若檢索片段同時包含正式法規（辦法、要點）與手冊、簡報、範本、常見問題等說明性文件，cites 優先引用正式法規的條號。
+2. 正式法規優先：同一事項若檢索片段同時包含正式法規（辦法、要點）與手冊、簡報、範本、常見問題、立法理由等說明性文件，cites 優先引用正式法規的條號。
 3. 衝突處理：若系級與上位（校級或教育部）規定對同一事項寫法衝突，或【衝突清單】已標示該要件存在衝突，系統不自行選擇適用何者，必須直接判為 DISPUTED（轉人工確認），並於 cites 同時列出兩邊衝突條號。
 4. 衝突清單回應：對於【衝突清單】上的每一項 conflict_id，都必須在 conflict_responses 中說明處理方式（例如標註為需人工確認，並並列衝突條號，不可選邊或宣稱無效）。
 5. FACT 類（事實認定）要件：若案件實際工作內容與契約類型標示不一致（例如契約寫非僱傭，但實際獨立作業、受 KPI 考核、遲到扣津貼等），或證據不足以認定，必須判為 DISPUTED（或證據不足時判 INSUFFICIENT），不可直接判 PASS 或 FAIL。
 6. THRESHOLD 類（門檻計算）要件與缺資料處理：當本階段需要由你判定時，請先從檢索片段找出對應數值門檻，再與案件數值比對計算後判定。若計算所需的案件欄位缺失（如學分、時數未填或程式規則顯示缺欄位），必須判為 INSUFFICIENT 並說明待補件欄位；嚴禁自行猜測、捏造數字，或拿系級規定（例如 4 學分）或上限（例如每學分 80 小時）回推。
-7. DOCUMENT 類或證據不足：若缺少必要文件或關鍵事實不足以支持符合／不符合，判為 INSUFFICIENT；若所需文件已檢附且無明確違反或缺漏情事，依檢索到的條文判 PASS。
+7. DOCUMENT 類或證據不足：若缺少必要文件或關鍵事實不足以支持符合／不符合，判為 INSUFFICIENT；若所需文件已檢附（例如 attachments 含 CONTRACT 或程式規則狀態顯示 passed=True），因案件資料本就不含合約逐條全文，只要無明確違反規章情事即判 PASS，不可因未見合約內部條款細節而改判 INSUFFICIENT。
 
 【輸出格式要求】
-只輸出單一合法 JSON 物件，不要加 Markdown 圍欄或任何多餘說明文字，格式如下：
+只輸出單一緊湊的合法 JSON 物件（不要縮排、不要多餘換行、不要加 Markdown 圍欄或任何說明文字），格式如下：
 {{
   "claims": [
     {{
@@ -466,7 +466,7 @@ def _run_llm_evaluation(
             break
         batch_conflicts = conflicts if idx == 0 else []
         prompt = _build_prompt(case, batch, batch_conflicts, hits, rule_map=rule_map)
-        raw = llm_json(prompt, kind="L3a.executor", max_new_tokens=2048)
+        raw = llm_json(prompt, kind="L3a.executor", max_new_tokens=8192)
         llm_calls += 1
         batch_claims, batch_conf_resp = _parse_llm_payload(
             raw, {it.item_id for it in batch}, available_cites
@@ -489,7 +489,7 @@ def _run_llm_evaluation(
         retry_prompt = _build_prompt(
             case, need_retry, missing_conf, hits, rule_map=rule_map, retry_note=retry_note
         )
-        raw_retry = llm_json(retry_prompt, kind="L3a.executor.retry", max_new_tokens=1536)
+        raw_retry = llm_json(retry_prompt, kind="L3a.executor.retry", max_new_tokens=8192)
         llm_calls += 1
         retry_claims, retry_conf_resp = _parse_llm_payload(
             raw_retry, {it.item_id for it in need_retry}, available_cites

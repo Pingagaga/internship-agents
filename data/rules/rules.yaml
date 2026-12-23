@@ -8,6 +8,7 @@
 #   derive          欄位是 null 時，可以用哪些「案件已寫明」的欄位相乘得到（不可拿規章上限回推）。
 #   checks          門檻計算：value <op> limit（有 times 時上限 = limit × times 欄位）。
 #   courses         系級課別表：match 對學制、年級、學期，checks 是該課別的門檻。
+#   eval_validity   機構評估效期：實習學年減評估學年超過 max_year_gap 時，列為須補 missing_doc。
 #   required_docs   DOCUMENT 題需要的附件代碼。
 #   cites           依據條號，一律寫死，不依賴檢索結果。
 #   cites_by        依某個案件欄位的值，再加上對應的條號。
@@ -124,6 +125,11 @@ rules:
 
   - item_id: R_ORG_QUALIFICATION
     type: RULE_TEXT
+    # 效期「以一學年為原則」（原文見下方 cites）。只差一學年時可能還在效期內，程式不判斷；
+    # 差兩學年以上才確定超過。評估學年或實習學年沒寫明時也不判斷。
+    eval_validity:
+      max_year_gap: 1
+      missing_doc: "機構重新評估紀錄（原評估為 {eval_year} 學年度，本次實習為 {academic_year} 學年度，已超過一學年效期）"
     cites:
       # 原文（SCH-IMPL-20250501:第5點第1款）：「實習機構與實習職務應經各學系(所、學位學程)檢核、評估與篩選，其評估結果效期以一學年為原則，效期過後應重新評估審查。」
       - "SCH-IMPL-20250501:第5點第1款"

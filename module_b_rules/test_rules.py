@@ -175,6 +175,25 @@ def test_text_and_fact_items_only_give_cites(item_id):
     assert not r.missing_fields and not r.missing_docs
 
 
+# ───── rule_check：機構評估效期（校級要點第5點第1款，以一學年為原則）─────
+
+@pytest.mark.parametrize("eval_year,academic_year,expired", [
+    (113, 115, True), (110, 115, True),
+    (114, 115, False),    # 只差一學年：可能還在效期內，程式不判斷
+    (115, 115, False), (116, 115, False),
+    (None, 115, False), (113, None, False),   # 沒寫就不推測，維持原流程
+])
+def test_org_evaluation_validity(eval_year, academic_year, expired):
+    r = tools.rule_check(make_case(org_eval_year=eval_year, academic_year=academic_year), "R_ORG_QUALIFICATION")
+    assert r.applicable is True and r.passed is None and not r.missing_fields
+    assert "SCH-IMPL-20250501:第5點第1款" in r.cites
+    if expired:
+        doc, = r.missing_docs
+        assert f"{eval_year} 學年度" in doc and f"{academic_year} 學年度" in doc
+    else:
+        assert r.missing_docs == [] and r.formula == ""
+
+
 def test_unknown_item_id():
     with pytest.raises(ValueError):
         tools.rule_check(make_case(), "R_NOT_EXIST")

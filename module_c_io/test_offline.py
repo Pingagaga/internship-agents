@@ -57,3 +57,18 @@ def test_m01_missing_hours_and_credits():
     assert case.internship.hours is None
     assert "R_HOURS_PER_CREDIT" in ids
     assert "R_HOURS_PER_TERM" in ids
+
+
+@pytest.mark.parametrize("value, expected", [
+    (113, 113), ("113", 113), ("113學年度", 113), ("民國113學年度", 113), ("一百一十三學年度", 113),
+    (None, None), ("未知", None),
+])
+def test_org_eval_year(value, expected):
+    from module_c_io.preprocess import _build_case, _prompt
+
+    data = fakes.load_case("S2").model_dump()
+    data["internship"]["org_eval_year"] = value
+    assert _build_case(data, "x", "T").internship.org_eval_year == expected
+    del data["internship"]["org_eval_year"]   # 模型漏填這個欄位時不可出錯
+    assert _build_case(data, "x", "T").internship.org_eval_year is None
+    assert "org_eval_year" in _prompt("x")

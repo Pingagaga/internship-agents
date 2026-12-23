@@ -574,3 +574,43 @@ def test_round2_llm_can_still_change_verdict(monkeypatch):
         {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": [_ORG_CITE], "error_type": "NONE",
          "feedback": "重查後同意", "added_cites": []}]}))
     assert r.verdict == Verdict.PASS and r.agrees is True
+
+
+# ───── 查詢紀錄：要件與來源 ─────
+def _n02_claims():
+    return [ClaimSummary(item_id=i, verdict=v, cites=["SCH-IMPL-20250501:第4點"])
+            for i, v in (("R_HOURS_PER_CREDIT", Verdict.FAIL), ("R_HOURS_PER_TERM", Verdict.PASS))]
+
+
+def _capture(tools):
+    sent, search = [], tools["regs_search_full"]
+    tools["regs_search_full"] = lambda q, k=5: sent.append(q) or search(q, k=k)
+    return sent
+
+
+def test_queries_report_llm_source_in_execution_order(monkeypatch):
+    def fake(prompt, kind="", **kw):
+        if kind == "查核-查詢":
+            return _json.dumps({"queries": {"R_HOURS_PER_CREDIT": ["自寫查詢一", "自寫查詢二"],
+                                            "R_HOURS_PER_TERM": ["自寫查詢三"]}}, ensure_ascii=False)
+        return _json.dumps({"reviews": []})
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    tools = _tools()
+    sent = _capture(tools)
+    out = run_checker(_view("N02", _n02_claims()), tools)
+    assert [q.query for q in out.queries] == sent and len(sent) == 4
+    # 模型少給一個查詢，由程式補上的那一筆不可記成代理自行產生
+    assert [q.source for q in out.queries] == ["llm", "llm", "llm", "program"]
+
+
+def test_queries_are_program_when_llm_down(monkeypatch):
+    _no_llm(monkeypatch)
+    out = run_checker(_view("N02", _n02_claims()), _tools())
+    assert out.queries and {q.source for q in out.queries} == {"program"}
+
+
+def test_queries_empty_when_no_search_tool(monkeypatch):
+    _no_llm(monkeypatch)
+    tools = _tools()
+    del tools["regs_search_full"]
+    assert run_checker(_view("N02", _n02_claims()), tools).queries == []

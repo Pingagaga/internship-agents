@@ -79,3 +79,6 @@ FALLBACK_QUERY_SUFFIX = {
     "VALUE": "時數 上限 計算",
     "FACT": "勞務提供 工作事實 僱傭關係 認定",
 }
+
+# 條文判讀題判 PASS 卻沒有列出事實對照時，補問一次用（接在 round_hint 後面）
+REFILL_HINT = "\n※ 上一次輸出漏填 fact_checks。請依規則 11 重新查核並逐項填寫，再依對照結果決定 verdict；不必維持上一次的判定。\n"

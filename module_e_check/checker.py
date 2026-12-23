@@ -48,6 +48,18 @@ def evidence_gap(f: ItemFinding, llm_verdict: Optional[Verdict], llm_cites: list
     return ""
 
 
+def listed_facts(llm_item: dict) -> list[dict]:
+    """模型列出的事實對照；格式不對的項目不算。"""
+    checks = llm_item.get("fact_checks")
+    return [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
+
+
+def needs_refill(f: ItemFinding, llm_item: dict) -> bool:
+    """條文判讀題判 PASS，卻沒有列出事實對照：是漏填，不是真的不同意，先請模型補填。"""
+    return (f.item_type == ItemType.RULE_TEXT and not listed_facts(llm_item)
+            and str(llm_item.get("verdict", "")).upper() == Verdict.PASS.value)
+
+
 def unresolved_facts(f: ItemFinding, llm_item: dict) -> list[tuple[str, str]]:
     """條文判讀題中，沒有確認符合的事實：[(說明, 條號)]。其他題型不檢查。
 
@@ -56,10 +68,9 @@ def unresolved_facts(f: ItemFinding, llm_item: dict) -> list[tuple[str, str]]:
     """
     if f.item_type != ItemType.RULE_TEXT:
         return []
-    checks = llm_item.get("fact_checks")
-    checks = [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
+    checks = listed_facts(llm_item)
     if not checks:
-        return [("未列出事實對照", "")]
+        return [("未列出事實對照（補填後仍缺）", "")]
     return [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
             for c in checks if str(c.get("result") or "").strip() != "符合"]
 
@@ -215,6 +226,15 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     elif judged is None:
         notes.append("LLM 判定輸出無法解析（僅程式查核）")
         judged = {}
+
+    # 漏填事實對照：只補問一次。補填失敗或仍漏填就保留原輸出，由 build_review 擋下 PASS
+    missing = [i for i in targets if judged and i in judged and needs_refill(findings[i], judged[i])]
+    if missing:
+        try:
+            refilled = judge(view, missing, findings, cards, search, verify, refill=True) or {}
+        except LLMDown:
+            refilled = {}
+        judged.update({i: r for i, r in refilled.items() if listed_facts(r)})
 
     reviews = []
     for i in targets:

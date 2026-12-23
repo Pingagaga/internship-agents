@@ -11,11 +11,12 @@
 | 第二層 a 條號查核 | 程式：`citation_verify`（不存在 → WRONG_ARTICLE；amended → OUTDATED_ARTICLE；衝突要件只引系級 → INCOMPLETE） | 0 |
 | 第二層 b 數值查核 | 程式：THRESHOLD 題用 `rule_check` 重算（不在 tools 時跳過，不改用 `view.rule_results`） | 0 |
 | 第二層 c 獨立檢索 | Prompt 1 產生查詢；程式執行 `regs_search_full`，每個要件 2 個查詢 × k=5 | 1 |
-| 第二層 d 判定 | Prompt 2 逐要件判定 | 1 |
+| 第二層 d 判定 | Prompt 2 逐要件判定；片段給全文，不截斷 | 1 |
+| 第二層 d 補填 | 條文判讀題判 PASS 卻漏填 `fact_checks` 時，用 Prompt 2 只重問這些要件（kind="查核-補填"） | 0～1 |
 | 輸出後檢查 | 程式：cites、added_cites 再過一次 `citation_verify`，刪除不存在或已修正的 | 0 |
 
-每一輪最多 2 次。這裡直接用 `common.llm.llm(json_mode=True)` 並自己解析 JSON，不用 `llm_json`，
-因為 `llm_json` 解析失敗會自動再呼叫一次，一輪就可能變成 4 次。解析失敗時不重試，改用程式查核結果。
+每一輪通常 2 次，需要補填時 3 次。這裡直接用 `common.llm.llm(json_mode=True)` 並自己解析 JSON，不用 `llm_json`，
+因為 `llm_json` 解析失敗會自動再呼叫一次，呼叫次數就無法控制。解析失敗時不重試，改用程式查核結果。
 
 沒有 `GOOGLE_API_KEY`（或 LLM 呼叫失敗）時：查詢改由程式產生（要件說明＋固定的反查方向詞），檢索照做；
 判定改用程式結果，feedback 註明「未執行 LLM 查核（僅程式查核；LLM 錯誤：…）」，保留錯誤原因（例如 429、503）。`Budget`（呼叫上限）不吞掉，照樣往外丟。
@@ -147,7 +148,7 @@ LLM 的輸出不會直接成為 Review，而是和程式查核結果合併（`ch
 - 查詢 prompt 規則 3：第 2 個查詢改從案件事實出發。
 - 判定 prompt 規則 11：條文判讀題先逐項列出 `fact_checks`，再下判定。第一版只寫「判 PASS 前逐項對照」，
   重跑 D05 時查詢已改對、也取回評估效期的規定，但判定仍沒有用上，因此改成必填欄位，並由程式檢查：
-  判 PASS 時，只要有一項的 result 不是「符合」（包含「不符合」「需待確認」等其他寫法），或沒有列出任何事實，
+  判 PASS 時，只要有一項的 result 不是「符合」（包含「不符合」「需待確認」等其他寫法），或補問一次後仍沒有列出任何事實，
   就改為 INSUFFICIENT 並註明原因。
 - 判定 prompt 規則 12：片段可跨要件使用。
 - 判定 prompt 規則 13：只知道文件已附時，不可宣稱內容符合規定（D02、D05 都出現過）。

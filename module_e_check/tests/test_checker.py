@@ -666,3 +666,68 @@ def test_rule_text_pass_requires_fact_checks(monkeypatch, extra, item_type, verd
     r = _rev(run_checker(view, _tools()), _ORG)
     assert r.verdict == verdict and r.agrees is (verdict == Verdict.PASS)
     assert ("事實對照" in r.feedback) is (verdict != Verdict.PASS)
+
+
+# ───── 漏填事實對照：先補填一次，不直接當成不同意 ─────
+def _facts_reply(verdict="PASS", checks=None, **extra):
+    return {"reviews": [{"item_id": _ORG, "agrees": verdict == "PASS", "verdict": verdict, "cites": [_ORG_CITE],
+                         "error_type": "NONE" if verdict == "PASS" else "FACT_MISREAD", "feedback": "測試",
+                         "fact_checks": checks or [], **extra}]}
+
+
+def _run_facts(monkeypatch, *replies, tools=None):
+    prompts, pending = [], list(replies)
+
+    def fake(prompt, kind="", **kw):
+        prompts.append((kind, prompt))
+        reply = pending.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return _json.dumps(reply, ensure_ascii=False)
+    monkeypatch.setattr(llm_steps, "llm", fake)
+    view = _view("N02", [ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE]),
+                         ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=[_ORG_CITE])])
+    view.case.items = [CaseItem(item_id=_ORG, type=ItemType.RULE_TEXT),
+                       CaseItem(item_id="R_HOURS_PER_TERM", type=ItemType.THRESHOLD)]
+    return _rev(run_checker(view, tools or _tools()), _ORG), prompts
+
+
+_FACT_OK = [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]
+_FACT_BAD = [{"fact": "學生自行尋覓", "cite": _ORG_CITE, "result": "不符"}]
+
+
+@pytest.mark.parametrize(("refill", "verdict", "agrees"), [
+    (_facts_reply(checks=_FACT_OK), Verdict.PASS, True),
+    (_facts_reply("FAIL", _FACT_BAD), Verdict.FAIL, False),
+    (_facts_reply(checks=_FACT_BAD), Verdict.INSUFFICIENT, False),      # 補填後仍要過事實檢查
+    (_facts_reply(), Verdict.INSUFFICIENT, False),                      # 仍漏填：不放行
+    ({"reviews": []}, Verdict.INSUFFICIENT, False),
+    (RuntimeError("503"), Verdict.INSUFFICIENT, False),
+])
+def test_missing_fact_checks_are_refilled_once(monkeypatch, refill, verdict, agrees):
+    r, prompts = _run_facts(monkeypatch, {"queries": {}}, _facts_reply(), refill)
+    assert [k for k, _ in prompts] == ["查核-查詢", "查核-判定", "查核-補填"]
+    assert (r.verdict, r.agrees) == (verdict, agrees)
+
+
+def test_refill_asks_only_missing_item_but_keeps_all_snippets(monkeypatch):
+    _, prompts = _run_facts(monkeypatch, {"queries": {}}, _facts_reply(), _facts_reply(checks=_FACT_OK))
+    refill = prompts[2][1]
+    assert f"item_id 必須是：{_ORG}\n" in refill
+    assert "〔R_HOURS_PER_TERM〕" in refill                              # 片段可跨要件使用
+
+
+@pytest.mark.parametrize("first", [_facts_reply(checks=_FACT_OK), _facts_reply("FAIL")])
+def test_no_refill_when_not_needed(monkeypatch, first):
+    _, prompts = _run_facts(monkeypatch, {"queries": {}}, first)
+    assert len(prompts) == 2
+
+
+def test_judge_prompt_contains_full_snippet(monkeypatch):
+    """關鍵句可能在條文後段（SCH-IMPL-20250501#5 的「勿由學生自行尋覓」在第 362 字）。"""
+    tools = _tools()
+    hit = tools["regs_search_full"]("時數", k=1)[0]
+    text = "前" * 2000 + "條文末句"
+    tools["regs_search_full"] = lambda q, k=5: [hit.model_copy(update={"text": text})]
+    _, prompts = _run_facts(monkeypatch, {"queries": {}}, _facts_reply(checks=_FACT_OK), tools=tools)
+    assert text in prompts[1][1]

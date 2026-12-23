@@ -17,12 +17,11 @@ from common.contracts import Case, Claim, Confidence, ItemType, Verdict
 from .adjudicate import overall_verdict
 from .citations import clean_cites
 from .eval_reports import complete_token_sum, write_reports
-from .graph import _RUN_LOCK, _build_graph, _initial_state
+from .graph import CALL_LIMIT, _RUN_LOCK, _build_graph, _initial_state
 from .loader import load_modules
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CALL_LIMIT = 12
 MODES = ("baseline", "executor", "checker", "full", "checker_no_rule")
 _CLAIMS = TypeAdapter(list[Claim])
 _NEUTRAL_THRESHOLD_QUESTIONS = {
@@ -48,6 +47,7 @@ class Run:
     seconds: float = 0.0
     llm_attempts: int = 0
     llm_calls: int = 0
+    failed_attempts: list[dict] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     thoughts_tokens: int | None = None
@@ -64,20 +64,13 @@ class Run:
 
 @contextmanager
 def _call_budget(limit: int, run: Run) -> Iterator[None]:
-    """在共用 llm 的後端初始化入口攔截超額呼叫，涵蓋各代理持有的函式引用。"""
-    original_init = llm._init
-
-    def limited_init():
-        if run.llm_attempts >= limit or len(llm.CALLS) >= llm.MAX_CALLS:
-            raise llm.Budget("超出評測單次案件執行的呼叫額度")
-        run.llm_attempts += 1
-        original_init()
-
-    llm._init = limited_init
-    try:
-        yield
-    finally:
-        llm._init = original_init
+    """以實際送出的請求計算單案預算，包含失敗與重試。"""
+    budget = llm.AttemptBudget(limit)
+    with llm.attempt_budget(budget):
+        try:
+            yield
+        finally:
+            run.llm_attempts = budget.attempts
 
 
 def _baseline(case: Case, corpus, *, live: bool, run: Run) -> list[Claim]:
@@ -145,6 +138,7 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
     limit = (1 if mode == "baseline" else CALL_LIMIT) if live else 0
     with _RUN_LOCK, _call_budget(limit, result):
         before, started = len(llm.CALLS), perf_counter()
+        failed_before = len(llm.FAILED_ATTEMPTS)
         try:
             if mode == "baseline":
                 outputs = _baseline(case, modules["A"], live=live, run=result)
@@ -185,6 +179,7 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
             records = llm.CALLS[before:]
             result.seconds = perf_counter() - started
             result.llm_calls = len(records)
+            result.failed_attempts = llm.FAILED_ATTEMPTS[failed_before:]
             result.input_tokens = sum(record["in"] for record in records)
             result.output_tokens = sum(record["out"] for record in records)
             result.thoughts_tokens = complete_token_sum(record.get("thoughts_tokens") for record in records)

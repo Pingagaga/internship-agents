@@ -2,6 +2,8 @@
 
 import csv
 import json
+from types import SimpleNamespace
+from unittest.mock import Mock
 import pytest
 
 from common import llm
@@ -150,15 +152,27 @@ def test_baseline_invokes_common_llm_once_and_records_tokens(
     case = fakes.load_case("N02")
     prompts = []
     monkeypatch.setattr(llm, "CALLS", [])
-    monkeypatch.setattr(llm, "_init", lambda: None)
+    monkeypatch.setattr(llm, "BACKEND", "aistudio")
+    usage = SimpleNamespace(prompt_token_count=25, candidates_token_count=5)
+    output = json.dumps([{"item_id": i.item_id, "verdict": "INSUFFICIENT", "cites": []} for i in case.items])
 
-    def model(prompt, **kwargs):
-        llm._init()
-        prompts.append(prompt)
-        llm.CALLS.append({"kind": "fixture", "in": 25, "out": 5, "sec": 0.0, **metadata})
-        return json.dumps([{"item_id": i.item_id, "verdict": "INSUFFICIENT", "cites": []} for i in case.items])
+    def model(*, contents, **kwargs):
+        prompts.append(contents)
+        return SimpleNamespace(text=output, usage_metadata=usage,
+                               candidates=[SimpleNamespace(finish_reason=reason)])
 
-    monkeypatch.setattr(llm, "llm", model)
+    # Feed legacy and partial CALLS entries through the report reader as well.
+    record = llm._record
+
+    def record_fixture(kind, n_in, n_out, sec, **kwargs):
+        record(kind, n_in, n_out, sec)
+        entry = llm.CALLS[-1]
+        for key in ("thoughts_tokens", "total_tokens", "finish_reason", "max_output_tokens"):
+            entry.pop(key)
+        entry.update(metadata)
+
+    monkeypatch.setattr(llm, "_record", record_fixture)
+    monkeypatch.setattr(llm, "_client", SimpleNamespace(models=SimpleNamespace(generate_content=model)))
     result = _evaluate(case, "baseline", {"A": fakes}, live=True)
     assert not result.error
     assert len(prompts) == result.llm_attempts == result.llm_calls == 1
@@ -190,20 +204,39 @@ def test_token_total_requires_complete_records(counts, expected):
     assert complete_token_sum(iter(counts)) == expected
 
 
-def test_budget_blocks_attempt_thirteen_before_backend_initialization(monkeypatch):
-    calls = []
+def test_budget_blocks_attempt_thirteen_including_failure_and_format_retry(monkeypatch):
+    from google.genai import errors
+    from langgraph.graph import END, START, StateGraph
+
     monkeypatch.setattr(llm, "CALLS", [])
+    monkeypatch.setattr(llm, "FAILED_ATTEMPTS", [])
     monkeypatch.setattr(llm, "MAX_CALLS", 300)
+    monkeypatch.setattr(llm, "BACKEND", "aistudio")
+    waits = Mock()
+    monkeypatch.setattr(llm.time, "sleep", waits)
+    ok = SimpleNamespace(text='{"ok": true}')
+    transport = Mock(side_effect=[
+        *([ok] * 9), SimpleNamespace(text="invalid JSON"),
+        errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}), ok,
+    ])
+    monkeypatch.setattr(llm, "_client", SimpleNamespace(models=SimpleNamespace(generate_content=transport)))
 
-    def start_backend():
-        calls.append(None)
+    def node(state):
+        for _ in range(9):
+            llm.llm("synthetic")
+        assert llm.llm_json("synthetic") == {"ok": True}
+        llm.llm("blocked")
+        return state
 
-    monkeypatch.setattr(llm, "_init", start_backend)
+    graph = StateGraph(dict)
+    graph.add_node("model", node)
+    graph.add_edge(START, "model")
+    graph.add_edge("model", END)
     result = Run("N02", "full")
-    with _call_budget(12, result):
-        for _ in range(12):
-            llm._init()
-        with pytest.raises(llm.Budget):
-            llm._init()
-    assert result.llm_attempts == len(calls) == 12
-    assert llm._init is start_backend
+    with _call_budget(12, result), pytest.raises(llm.Budget):
+        graph.compile().invoke({})
+    assert result.llm_attempts == transport.call_count == 12
+    assert len(llm.CALLS) == 11
+    assert len(llm.FAILED_ATTEMPTS) == 1
+    assert transport.call_args_list[10].kwargs["contents"] == transport.call_args_list[11].kwargs["contents"]
+    waits.assert_called_once()

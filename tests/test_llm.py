@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from google.genai import types
+from google.genai import errors, types
+from httpx import ConnectTimeout, Headers
 
 from common import llm
 
@@ -17,6 +18,7 @@ def generate(monkeypatch):
         models=SimpleNamespace(generate_content=generate),
     ))
     monkeypatch.setattr(llm, "CALLS", [])
+    monkeypatch.setattr(llm, "FAILED_ATTEMPTS", [])
     monkeypatch.setattr(llm, "MAX_CALLS", 300)
     return generate
 
@@ -106,3 +108,79 @@ def test_legacy_entries_coexist_with_new_success_and_failure(generate):
     assert llm.CALLS[1]["max_output_tokens"] == 123
     llm.reset_calls()
     assert llm.CALLS == []
+
+
+def api_error(code, *, retry_after=None, details=None):
+    headers = Headers({"Retry-After": retry_after} if retry_after is not None else {})
+    error = errors.ServerError if code >= 500 else errors.ClientError
+    return error(code, {"error": {"details": details or []}}, SimpleNamespace(headers=headers))
+
+
+@pytest.mark.parametrize("failure", [api_error(502), api_error(503), api_error(504), ConnectTimeout("test")])
+def test_transient_failure_retries_same_request(generate, monkeypatch, failure):
+    sleep = Mock()
+    monkeypatch.setattr(llm.time, "sleep", sleep)
+    generate.side_effect = [failure, response(types.FinishReason.STOP)]
+
+    assert llm.llm("synthetic prompt") == '{"ok": true}'
+    assert generate.call_count == 2
+    assert generate.call_args_list[0] == generate.call_args_list[1]
+    assert 1 <= sleep.call_args.args[0] <= 1.25
+    assert len(llm.CALLS) == 1
+    failed, = llm.FAILED_ATTEMPTS
+    assert failed["status_code"] == getattr(failure, "code", None)
+    assert failed["retry"] == 0 and failed["sec"] >= 0
+    assert failed["total_tokens"] is None and failed["thoughts_tokens"] is None
+    assert "synthetic prompt" not in str(failed)
+
+
+def test_three_failures_exhaust_transport_retries(generate, monkeypatch):
+    sleep = Mock()
+    monkeypatch.setattr(llm.time, "sleep", sleep)
+    generate.side_effect = api_error(504)
+
+    with pytest.raises(errors.ServerError):
+        llm.llm("synthetic prompt")
+
+    assert generate.call_count == 3
+    assert sleep.call_count == 2
+    assert [row["retry"] for row in llm.FAILED_ATTEMPTS] == [0, 1, 2]
+    assert not llm.CALLS
+
+
+@pytest.mark.parametrize("failure", [
+    api_error(400), api_error(401), api_error(403), api_error(429),
+    api_error(429, retry_after="21"),
+    api_error(429, retry_after="4", details=[{"quotaId": "RequestsPerDay"}]),
+])
+def test_permanent_or_unbounded_errors_are_not_retried(generate, monkeypatch, failure):
+    sleep = Mock()
+    monkeypatch.setattr(llm.time, "sleep", sleep)
+    generate.side_effect = failure
+
+    with pytest.raises(errors.ClientError):
+        llm.llm("synthetic prompt")
+
+    generate.assert_called_once()
+    sleep.assert_not_called()
+
+
+def test_short_throttle_honors_retry_after(generate, monkeypatch):
+    sleep = Mock()
+    monkeypatch.setattr(llm.time, "sleep", sleep)
+    generate.side_effect = [api_error(429, retry_after="4"), response(types.FinishReason.STOP)]
+
+    llm.llm("synthetic prompt")
+
+    assert generate.call_count == 2
+    sleep.assert_called_once_with(4)
+
+
+def test_json_truncation_does_not_trigger_format_retry(generate):
+    generate.return_value = response(types.FinishReason.MAX_TOKENS)
+
+    with pytest.raises(llm.TruncatedOutput):
+        llm.llm_json("synthetic prompt")
+
+    generate.assert_called_once()
+    assert llm.CALLS[0]["finish_reason"] == "MAX_TOKENS"

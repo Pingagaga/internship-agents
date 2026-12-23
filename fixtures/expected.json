@@ -5,7 +5,7 @@
    "R_APPLICABLE_RULES": "PASS",
    "R_HOURS_PER_CREDIT": "PASS",
    "R_HOURS_PER_TERM": "PASS",
-   "R_DEPT_SCHEDULE": "PASS",
+   "R_DEPT_SCHEDULE": "DISPUTED",
    "R_INSURANCE": "DISPUTED",
    "R_CONTRACT": "INSUFFICIENT"
   },
@@ -15,7 +15,7 @@
     "DEPT-IMPL-20141008:第4條"
    ]
   },
-  "note": "系級第4條與校級第9點第1款對保險寫法衝突；依小組規則（系級為主），衝突時不自行選擇，標有爭議。不得寫『系級條文無效』。"
+  "note": "系級第4條與校級第9點第1款對保險寫法衝突；依小組規則（系級為主），衝突時不自行選擇，標有爭議。不得寫『系級條文無效』。課別與天數：每週 3.5 天有系上現行注意事項（DEPT-NOTICE-20261206:p1）為據，但大四下 4 學分只有 2017 手冊（DEPT-HANDBOOK-20170101:p3）為據；系網仍放著這份手冊（2026-12-23 查看），只能確認未撤下，無法確認現在仍適用，因此轉人工。2026-12-23 由 PASS 改為 DISPUTED。"
  },
  "N02": {
   "overall": "FAIL",

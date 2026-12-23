@@ -142,3 +142,43 @@ F 的無規則模式把 `CaseItem.question` 改為中性說明（R_HOURS_PER_CRE
 - `tests/run_acceptance.py` 的消融項比照 F 的無規則模式改用中性說明。
 - 新增 3 個測試（兩個提示與備援查詢都不含「80 小時」「720 小時」；full 模式仍用 catalog 說明）；E 測試 32 passed。
 
+
+## 2026-12-23：區分「檢索工具正常執行」與「已取得支持判定的實質證據」
+
+F 發現：查核代理零命中、LLM 又失敗時，仍可能得到 HIGH。已重現。
+
+原因：`search_ok=True` 只代表工具沒出錯（零命中也算）。LLM 失敗時程式備援沿用執行代理的判定，回傳 `agrees=True`；條號查核只證明條號存在、效力正常。F 因此把「沿用」當成「獨立查證後同意」。
+
+E 的修改（只改 `module_e_check/`）：`checker.evidence_gap()` 逐要件判斷，沒有證據時在 `Review.feedback` 加註「未取得支持判定的獨立證據（原因）」。只加註，不改 `verdict`、`agrees`、`search_ok`。以下為 `search_ok=True` 的條文判讀題，修改前 F 一律給 HIGH：
+
+| 情況 | 有實質證據 | 加註原因 |
+| --- | --- | --- |
+| LLM 失敗、零命中 | 否 | 沒有可用的檢索片段 |
+| LLM 失敗、有命中 | 否 | 檢索片段未經 LLM 判讀 |
+| LLM 正常、零命中 | 否 | 沒有可用的檢索片段 |
+| LLM 正常、判定條號不在自己的片段中 | 否 | 判定條號不在檢索片段中 |
+| LLM 正常、判定條號在自己的片段中 | 是 | （不加註） |
+
+門檻題由規則程式算出結果時，視為有證據。`snippet_ids` 不能代替這個判斷：它是整案合計，而且有片段不代表有人判讀。
+限制：只比對條號是否出現在片段中，不保證 LLM 對條文的解讀正確。
+
+### 提案 6：`Review` 新增 `evidence_ok: Optional[bool] = None`（待 F 同意並修改 common）
+
+feedback 是給人看的，F 不應該比對文字。建議：
+
+- `common/contracts.py`：`Review` 加 `evidence_ok`（True 有證據／False 沒有／None 舊資料或未知）。
+- E：`build_review` 回傳時加 `evidence_ok=not gap`。
+- F：`confidence_for` 給 HIGH 的條件加上 `evidence_ok is True`，由 `adjudicate` 逐要件傳入 `review.evidence_ok`。
+
+已在暫存副本試做（未提交）：上表前四種降為 MEDIUM，最後一種維持 HIGH。F 有 3 個測試需配合調整：`test_first_round_agreement_confidence_requires_successful_search[True-HIGH-None]`、`test_real_checker_zero_hits_still_requires_valid_rule_text_citation[第5點-PASS-HIGH]`、`test_calibration_counts_labeled_high_results`。
+
+驗證：E 測試 39 passed（新增 7 個）；LLM 為模擬，未用真金鑰執行。
+
+> 2026-12-23 更新：F 已在 main 將條文判讀題的信心上限改為 MEDIUM（只有規則程式可重算的門檻題能給 HIGH），上表的誤判 HIGH 已不會發生。提案 6 的用途因此改為：讓「有實質證據」的條文判讀題恢復 HIGH；需調整的 F 測試以最新 main 為準。
+
+## 2026-12-23：第二輪 LLM 失敗時不再變成同意
+
+- 現象：第一輪 E 判 FAIL、執行代理判 PASS，第二輪 LLM 失敗 → 最終 PASS、MEDIUM。
+- 原因：第二輪的程式備援也沿用執行代理的判定，回傳 `agrees=True`，F 視為收斂。
+- 修改（只改 `module_e_check/`）：第二輪該要件沒有合法的 LLM 判定（無法呼叫、無法解析、漏掉要件、判定代碼不合法）時，保留爭點卡的 `check_verdict` 與 `check_cites`（條號仍過 `citation_verify`），`agrees=False`，feedback 註明「爭點未能重新查核，沿用上一輪查核判定」，由 F 轉人工。有規則程式結果的門檻題、系級與上位衝突維持原規則。
+- 驗證：E 測試 45 passed（新增 6 個）；用 F 實際流程（A～D 為 fakes、LLM 為模擬）確認結果由 PASS、MEDIUM 改為 DISPUTED、LOW。

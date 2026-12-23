@@ -500,7 +500,7 @@ def _org_review(monkeypatch, llm_reply, hit_prefixes=(), cites=(_ORG_CITE,)):
         monkeypatch.setattr(llm_steps, "llm", ScriptedLLM({"queries": {}}, {"reviews": [
             {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": list(cites),
              "error_type": "NONE", "feedback": "符合", "added_cites": [],
-             "fact_checks": [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
+             "fact_checks": [{"fact": "F1. 依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
     else:
         _no_llm(monkeypatch)
     out = run_checker(view, _with_search(lambda q, k=5: hits))
@@ -574,7 +574,7 @@ def test_round2_llm_can_still_change_verdict(monkeypatch):
     r = _round2_org(monkeypatch, ScriptedLLM({"queries": {}}, {"reviews": [
         {"item_id": _ORG, "agrees": True, "verdict": "PASS", "cites": [_ORG_CITE], "error_type": "NONE",
          "feedback": "重查後同意", "added_cites": [],
-         "fact_checks": [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
+         "fact_checks": [{"fact": "F1. 依法登記", "cite": _ORG_CITE, "result": "符合"}]}]}))
     assert r.verdict == Verdict.PASS and r.agrees is True
 
 
@@ -638,7 +638,7 @@ def test_pass_must_match_fact_checks(monkeypatch, item_type, result, verdict, ag
         if kind == "查核-查詢":
             return _json.dumps({"queries": {item: ["查詢一", "查詢二"]}}, ensure_ascii=False)
         return _json.dumps({"reviews": [{
-            "item_id": item, "fact_checks": [{"fact": "測試事實", "cite": cite, "result": result}],
+            "item_id": item, "fact_checks": [{"fact": "F1. 測試事實", "cite": cite, "result": result}],
             "agrees": True, "verdict": "PASS", "cites": [cite], "error_type": "NONE", "feedback": "同意",
         }]}, ensure_ascii=False)
     monkeypatch.setattr(llm_steps, "llm", fake)
@@ -692,8 +692,8 @@ def _run_facts(monkeypatch, *replies, tools=None):
     return _rev(run_checker(view, tools or _tools()), _ORG), prompts
 
 
-_FACT_OK = [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}]
-_FACT_BAD = [{"fact": "學生自行尋覓", "cite": _ORG_CITE, "result": "不符"}]
+_FACT_OK = [{"fact": "F1. 依法登記", "cite": _ORG_CITE, "result": "符合"}]
+_FACT_BAD = [{"fact": "F1. 學生自行尋覓", "cite": _ORG_CITE, "result": "不符"}]
 
 
 @pytest.mark.parametrize(("refill", "verdict", "agrees"), [
@@ -731,3 +731,86 @@ def test_judge_prompt_contains_full_snippet(monkeypatch):
     tools["regs_search_full"] = lambda q, k=5: [hit.model_copy(update={"text": text})]
     _, prompts = _run_facts(monkeypatch, {"queries": {}}, _facts_reply(checks=_FACT_OK), tools=tools)
     assert text in prompts[1][1]
+
+
+# ───── 案件事實由程式編號，要求逐條核對 ─────
+_CASE_FACTS = ["依法登記", "系上還沒有評估這家公司"]
+
+
+def _numbered(*rows):
+    return [{"fact": f"{no} 事實", "cite": cite, "result": result} for no, cite, result in rows]
+
+
+def _run_numbered(monkeypatch, *replies, facts=_CASE_FACTS):
+    load = fakes.load_case
+
+    def with_facts(cid):
+        case = load(cid)
+        case.internship.facts = list(facts)
+        return case
+    monkeypatch.setattr(fakes, "load_case", with_facts)
+    return _run_facts(monkeypatch, {"queries": {}}, *replies)
+
+
+_ALL_OK = _numbered(("F1.", _ORG_CITE, "符合"), ("F2.", "", "無關"))
+
+
+def test_judge_prompt_lists_numbered_case_facts(monkeypatch):
+    _, prompts = _run_numbered(monkeypatch, _facts_reply(checks=_ALL_OK))
+    assert "F1. 依法登記\nF2. 系上還沒有評估這家公司" in prompts[1][1]
+
+
+def test_irrelevant_fact_does_not_block_pass(monkeypatch):
+    r, prompts = _run_numbered(monkeypatch, _facts_reply(checks=_ALL_OK))
+    assert (r.verdict, r.agrees, len(prompts)) == (Verdict.PASS, True, 2)
+
+
+@pytest.mark.parametrize("first", [
+    _numbered(("F1.", _ORG_CITE, "符合")),                                      # 漏 F2（D07 的漏判方式）
+    [{"fact": "依法登記", "cite": _ORG_CITE, "result": "符合"}],                   # 沒有編號
+    _numbered(("F1.", "", "無關"), ("F2.", "", "無關")),                           # 全部無關＝沒有核對
+    _numbered(("F1.", _ORG_CITE, "符合"), ("F12.", _ORG_CITE, "符合")),           # F12 不可當成 F1、F2
+])
+@pytest.mark.parametrize(("second", "verdict", "agrees"), [
+    (_facts_reply(checks=_ALL_OK), Verdict.PASS, True),
+    (_facts_reply("FAIL", _numbered(("F1.", _ORG_CITE, "符合"), ("F2.", _ORG_CITE, "不符"))), Verdict.FAIL, False),
+    (RuntimeError("503"), Verdict.INSUFFICIENT, False),
+])
+def test_missing_number_is_refilled_once(monkeypatch, first, second, verdict, agrees):
+    r, prompts = _run_numbered(monkeypatch, _facts_reply(checks=first), second)
+    assert [k for k, _ in prompts][-1] == "查核-補填" and len(prompts) == 3
+    assert (r.verdict, r.agrees) == (verdict, agrees)
+
+
+def test_still_missing_number_is_named_in_feedback(monkeypatch):
+    partial = _facts_reply(checks=_numbered(("F1.", _ORG_CITE, "符合")))
+    r, _ = _run_numbered(monkeypatch, partial, partial)
+    assert r.verdict == Verdict.INSUFFICIENT and "F2. 系上還沒有評估這家公司" in r.feedback
+
+
+@pytest.mark.parametrize("first", [
+    _facts_reply("FAIL", _numbered(("F2.", _ORG_CITE, "不符"))),      # 已判不符合：編號不全也不用補問
+    _facts_reply(checks=_numbered(("F2.", _ORG_CITE, "不符"))),       # 已指出不符：補問可能把問題洗掉
+])
+def test_no_refill_when_problem_already_found(monkeypatch, first):
+    r, prompts = _run_numbered(monkeypatch, first)
+    assert len(prompts) == 2 and r.agrees is False and r.verdict != Verdict.PASS
+
+
+def test_worse_refill_does_not_replace_first_answer(monkeypatch):
+    first = _facts_reply(checks=_numbered(("F1.", _ORG_CITE, "符合")))
+    r, _ = _run_numbered(monkeypatch, first, _facts_reply(checks=_numbered(("F9.", _ORG_CITE, "符合"))))
+    assert r.verdict == Verdict.INSUFFICIENT and "F1." not in r.feedback
+
+
+def test_several_cites_in_one_field_are_split(monkeypatch):
+    """模型會在一格寫多個條號（以逗號或頓號分隔）。"""
+    rows = _numbered(("F1.", _ORG_CITE, "符合"), ("F2.", f"{_ORG_CITE},DEPT-IMPL-20141008:第4條", "不符"))
+    r, _ = _run_numbered(monkeypatch, _facts_reply(checks=rows))
+    assert r.cites == [_ORG_CITE, "DEPT-IMPL-20141008:第4條"]
+
+
+def test_full_width_number_is_accepted(monkeypatch):
+    rows = _numbered(("Ｆ１．", _ORG_CITE, "符合"), ("F 2：", "", " 無關 "))
+    r, prompts = _run_numbered(monkeypatch, _facts_reply(checks=rows))
+    assert r.agrees is True and len(prompts) == 2

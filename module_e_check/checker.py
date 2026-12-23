@@ -10,14 +10,18 @@
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+import re
+import unicodedata
+from typing import Mapping, Optional, Sequence
 
 from common.contracts import (CheckOutput, CheckQuery, CheckView, ClaimSummary, DisputeCard, ErrorType,
                               ItemType, Review, SearchHit, Verdict)
 
-from .llm_steps import LLMDown, fallback_queries, judge, make_queries, run_search
+from .llm_steps import LLMDown, fallback_queries, judge, make_queries, numbered_facts, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
                              program_verdict, required_added, scrub)
+
+_FACT_NO = re.compile(r"\s*F\s*(\d+)", re.I)
 
 
 def _targets(view: CheckView) -> list[str]:
@@ -54,30 +58,55 @@ def listed_facts(llm_item: dict) -> list[dict]:
     return [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
 
 
-def needs_refill(f: ItemFinding, llm_item: dict) -> bool:
-    """條文判讀題判 PASS，卻沒有列出事實對照：是漏填，不是真的不同意，先請模型補填。"""
-    return (f.item_type == ItemType.RULE_TEXT and not listed_facts(llm_item)
-            and str(llm_item.get("verdict", "")).upper() == Verdict.PASS.value)
+def _result(check: dict) -> str:
+    return str(check.get("result") or "").strip()
 
 
-def unresolved_facts(f: ItemFinding, llm_item: dict) -> list[tuple[str, str]]:
+def missing_facts(llm_item: dict, facts: Mapping[int, str]) -> list[str]:
+    """模型沒有回答的事實編號（facts 由程式編號）。"""
+    answered = set()
+    for c in listed_facts(llm_item):
+        m = _FACT_NO.match(unicodedata.normalize("NFKC", str(c.get("fact") or "")))
+        if m:
+            answered.add(int(m.group(1)))
+    return [f"F{n}. {text}" for n, text in facts.items() if n not in answered]
+
+
+def needs_refill(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> bool:
+    """條文判讀題判 PASS，卻漏答事實編號或沒有核對任何事實：是漏填，不是真的不同意，先請模型補填。
+
+    已經指出不符或待確認時不補問：那是真的有問題，重問可能把它蓋掉。
+    """
+    if f.item_type != ItemType.RULE_TEXT or str(llm_item.get("verdict", "")).upper() != Verdict.PASS.value:
+        return False
+    results = [_result(c) for c in listed_facts(llm_item)]
+    if any(r not in ("符合", "無關") for r in results):
+        return False
+    return "符合" not in results or bool(missing_facts(llm_item, facts))
+
+
+def unresolved_facts(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> list[tuple[str, str]]:
     """條文判讀題中，沒有確認符合的事實：[(說明, 條號)]。其他題型不檢查。
 
-    只有 result 為「符合」才算通過；「不符合」「需待確認」等其他寫法一律視為未確認。
-    沒有列出任何事實，代表沒有核對，也算未確認。
+    「符合」「無關」以外的寫法（「不符合」「需待確認」等）一律視為未確認；漏答的編號也算。
+    至少要有一項「符合」：全部無關或沒有列出任何事實，代表沒有核對。
     """
     if f.item_type != ItemType.RULE_TEXT:
         return []
     checks = listed_facts(llm_item)
     if not checks:
         return [("未列出事實對照（補填後仍缺）", "")]
-    return [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
-            for c in checks if str(c.get("result") or "").strip() != "符合"]
+    out = [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
+           for c in checks if _result(c) not in ("符合", "無關")]
+    out += [(f"{text}（未核對）", "") for text in missing_facts(llm_item, facts)]
+    if not out and not any(_result(c) == "符合" for c in checks):
+        out.append(("沒有任何一項事實對照為符合", ""))
+    return out
 
 
 def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
                  llm_note: str = "", hits: Sequence[SearchHit] = (),
-                 card: Optional[DisputeCard] = None) -> Review:
+                 card: Optional[DisputeCard] = None, facts: Mapping[int, str] = {}) -> Review:
     """把程式查核結果（與 LLM 判定，若有）合併成一筆 Review。
 
     合併規則（程式為主）：
@@ -108,11 +137,12 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
         llm_cites = verify.valid([str(c) for c in llm_item.get("cites") or []])
         llm_added = verify.valid([str(c) for c in llm_item.get("added_cites") or []])
         llm_fb = str(llm_item.get("feedback") or "")
-        open_facts = unresolved_facts(f, llm_item)
+        open_facts = unresolved_facts(f, llm_item, facts)
         if llm_verdict == Verdict.PASS and open_facts:
             # 有事實未確認符合、或根本沒有核對事實，卻判 PASS：不採 PASS。
             llm_verdict, llm_err, llm_agrees = Verdict.INSUFFICIENT, ErrorType.FACT_MISREAD, False
-            llm_cites = verify.valid([cite for _, cite in open_facts]) or llm_cites
+            llm_cites = verify.valid([c.strip() for _, cite in open_facts
+                                      for c in re.split(r"[,，、；;]", cite) if c.strip()]) or llm_cites
             llm_fb = "事實對照未全數符合：" + "；".join(text for text, _ in open_facts)
 
     # 第二輪沒有 LLM 判定：爭點未重查，保留上一輪的判定與條號
@@ -227,14 +257,16 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         notes.append("LLM 判定輸出無法解析（僅程式查核）")
         judged = {}
 
-    # 漏填事實對照：只補問一次。補填失敗或仍漏填就保留原輸出，由 build_review 擋下 PASS
-    missing = [i for i in targets if judged and i in judged and needs_refill(findings[i], judged[i])]
+    # 漏答事實編號：只補問一次。補填失敗或仍漏答時，由 build_review 擋下 PASS
+    facts = numbered_facts(view.case)
+    missing = [i for i in targets if judged and i in judged and needs_refill(findings[i], judged[i], facts)]
     if missing:
         try:
             refilled = judge(view, missing, findings, cards, search, verify, refill=True) or {}
         except LLMDown:
             refilled = {}
-        judged.update({i: r for i, r in refilled.items() if listed_facts(r)})
+        judged.update({i: r for i, r in refilled.items() if listed_facts(r)
+                       and len(missing_facts(r, facts)) <= len(missing_facts(judged[i], facts))})
 
     reviews = []
     for i in targets:
@@ -243,6 +275,6 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
         note = "；".join(n for n in (search.note(i), llm_note) if n)
         reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, []),
-                                    cards.get(i)))
+                                    cards.get(i), facts))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
                        search_ok=search.ok, queries=sent)

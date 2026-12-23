@@ -214,6 +214,8 @@ class PrecedenceResult(BaseModel):
 class CitationCheck(BaseModel):
     cite: str
     exists: bool
+    exact_exists: bool = False              # 完整條號及其子項目均存在
+    parent_exists: bool = False             # 僅父條號存在，子項目未能確認
     status: Optional[DocStatus] = None
     level: Optional[Level] = None
     excerpt: str = ""                      # 該條前 200 字

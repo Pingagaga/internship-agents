@@ -236,7 +236,10 @@ def adjudicate(
         )
         if confidence == Confidence.LOW and verdict != Verdict.DISPUTED:
             human_reason = "引用條號或效力待確認"
-            verdict, reason = Verdict.DISPUTED, f"{human_reason}，需人工確認"
+            # 門檻題保留已算出的結果，讓人工分得出「數值不符」與「依據效力待確認」。
+            computed = (f"規則計算{'符合' if verdict == Verdict.PASS else '不符合'}（{reason}）；"
+                        if verified_basis else "")
+            verdict, reason = Verdict.DISPUTED, f"{computed}{human_reason}，需人工確認"
         if verdict == Verdict.DISPUTED and not retry:
             notes.append(f"{item_id} 轉人工：{human_reason}")
         if search_ok is not True and _SEARCH_REVIEW_NOTE not in reason:

@@ -166,6 +166,17 @@ def _cites(case: Case, rule: dict) -> list[str]:
     return out
 
 
+def _expired_evaluation(case: Case, rule: dict) -> list[str]:
+    """機構評估確定超過效期時，回傳須補的資料說明；未超過或學年沒寫明時回傳空清單。"""
+    validity = rule.get("eval_validity")
+    eval_year, academic_year = case.internship.org_eval_year, case.internship.academic_year
+    if not validity or eval_year is None or academic_year is None:
+        return []
+    if academic_year - eval_year <= validity["max_year_gap"]:
+        return []
+    return [validity["missing_doc"].format(eval_year=eval_year, academic_year=academic_year)]
+
+
 # ───────────────────────── 公開函式 ─────────────────────────
 
 def rule_check(case: Case, item_id: str) -> RuleCheckResult:
@@ -176,6 +187,7 @@ def rule_check(case: Case, item_id: str) -> RuleCheckResult:
       missing_fields 列出缺哪些，不判符合也不判不符合。
     - DOCUMENT：比對附件，缺件時 passed=None，missing_docs 列出缺哪些。
     - RULE_TEXT、FACT、APPLICABILITY：不做判斷，passed=None，cites 是候選條號。
+      例外：機構評估確定超過效期時，missing_docs 列出須補重新評估紀錄。
 
     item_id 不在 ITEM_CATALOG 時丟出 ValueError。
     """
@@ -194,7 +206,8 @@ def rule_check(case: Case, item_id: str) -> RuleCheckResult:
                                cites=cites, missing_docs=lacking)
 
     if item_type != ItemType.THRESHOLD:
-        return RuleCheckResult(item_id=item_id, applicable=True, cites=cites)
+        return RuleCheckResult(item_id=item_id, applicable=True, cites=cites,
+                               missing_docs=_expired_evaluation(case, rule))
 
     derive = rule.get("derive", {})
     checks = rule.get("checks", [])

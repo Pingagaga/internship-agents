@@ -151,6 +151,7 @@ class Internship(BaseModel):
     hours_per_day: Optional[float] = None
     hours_per_week: Optional[float] = None
     org_name: str = ""
+    org_eval_year: Optional[int] = None    # 沿用的機構評估是哪一學年做的（民國年）；沒寫明 ＝ None
     employment: Literal["employment", "non_employment", "unknown"] = "unknown"
     job_description: str = ""
     facts: list[str] = []                  # 申請書中可檢驗的事實，逐條一句
@@ -187,7 +188,7 @@ class RuleCheckResult(BaseModel):
     formula: str = ""                      # 例："600 > 80 × 6 = 480"
     cites: list[str] = []
     missing_fields: list[str] = []         # 算不出來時缺哪些案件欄位
-    missing_docs: list[str] = []           # DOCUMENT 題缺哪些附件
+    missing_docs: list[str] = []           # DOCUMENT 題缺哪些附件；其他題為須補的資料說明
 
 
 class ResolveResult(BaseModel):

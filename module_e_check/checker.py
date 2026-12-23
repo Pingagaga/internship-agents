@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Optional, Sequence
 
-from common.contracts import (CheckOutput, CheckView, ClaimSummary, DisputeCard, ErrorType, Review,
-                              SearchHit, Verdict)
+from common.contracts import (CheckOutput, CheckQuery, CheckView, ClaimSummary, DisputeCard, ErrorType,
+                              Review, SearchHit, Verdict)
 
-from .llm_steps import LLMDown, judge, make_queries, run_search
+from .llm_steps import LLMDown, fallback_queries, judge, make_queries, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
                              program_verdict, required_added, scrub)
 
@@ -125,6 +125,21 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
                   error_type=err, feedback=feedback, added_cites=added)
 
 
+def _label_queries(view: CheckView, queries: dict[str, list[str]], findings: dict[str, ItemFinding],
+                   cards: dict[str, DisputeCard]) -> list[CheckQuery]:
+    """依執行順序標出每筆查詢的要件與來源，供執行紀錄使用，不影響查核。
+
+    與程式備援文字相同的一律標 program；模型碰巧寫出相同文字時也標 program，寧可少算不多算。
+    """
+    labelled = []
+    for item_id, texts in queries.items():
+        diff = cards[item_id].diff_type.value if item_id in cards else None
+        backup = fallback_queries(view.case, item_id, diff, findings[item_id].desc)
+        labelled += [CheckQuery(item_id=item_id, query=text, source="program" if text in backup else "llm")
+                     for text in texts]
+    return labelled
+
+
 def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     """查核代理主程式：輸入 CheckView 與工具字典，輸出 CheckOutput。
 
@@ -160,6 +175,7 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
     if qnote:
         notes.append(qnote)
     search = run_search(tools.get("regs_search_full"), queries)
+    sent = [] if search.tool_missing else _label_queries(view, queries, findings, cards)
     snippet_ids = list(dict.fromkeys(h.chunk_id for i in targets for h in search.hits.get(i, [])))
 
     # 第二層 d：判定（LLM 不可用或輸出無法解析 → 程式判定）
@@ -187,4 +203,4 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, []),
                                     cards.get(i)))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
-                       search_ok=search.ok)
+                       search_ok=search.ok, queries=sent)

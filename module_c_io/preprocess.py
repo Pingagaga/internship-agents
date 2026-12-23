@@ -62,8 +62,8 @@ def _missing(value):
 
 def _items(student, internship, foreign_known):
     ids = ["R_APPLICABLE_RULES", "R_INSURANCE", "R_CONTRACT"]
-    if internship.credits is not None or internship.hours is not None:
-        ids += ["R_HOURS_PER_CREDIT", "R_HOURS_PER_TERM"]
+        # 即使學分與時數缺失，仍保留審查要件。
+    ids += ["R_HOURS_PER_CREDIT", "R_HOURS_PER_TERM"]
     if internship.hours_per_day is not None or internship.hours_per_week is not None:
         ids.append("R_DAILY_WEEKLY")
     if student.dept == "資訊管理學系" and student.program in {"學士", "碩士"}:

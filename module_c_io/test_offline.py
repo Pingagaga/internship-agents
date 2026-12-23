@@ -42,3 +42,18 @@ def test_report_sections():
     for text in ("初步判定", "| 要件 | 判定 | 信心等級 | 依據 | 理由 |", "## 待補件清單", "## 需人工確認", "執行代理", "查核代理"):
         assert text in md
     assert "已失效" not in md and "無效" not in md
+
+def test_m01_missing_hours_and_credits():
+    from module_c_io.preprocess import _build_case
+
+    gold = fakes.load_case("M01")
+    case = _build_case(
+        gold.model_dump(), gold.raw_text, gold.case_id
+    )
+
+    ids = {item.item_id for item in case.items}
+
+    assert case.internship.credits is None
+    assert case.internship.hours is None
+    assert "R_HOURS_PER_CREDIT" in ids
+    assert "R_HOURS_PER_TERM" in ids

@@ -30,30 +30,30 @@ _MAX_LLM_CALLS_PER_CASE = 3
 _SEARCH_K = 5
 _BATCH_THRESHOLD = 6
 
-# 各審查要件的同義詞查詢擴充表（參考 HW2 rewrite_query 做法）
+# 各審查要件的中性同義詞查詢擴充表（不含具體門檻數字，避免消融實驗洩漏標準答案）
 _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
     "R_APPLICABLE_RULES": (
         "校外實習 產業實習 實施辦法 實施要點 適用對象",
         "輔仁大學 資訊管理系 產學合作實施辦法 審查",
     ),
     "R_HOURS_PER_CREDIT": (
-        "每一學分 校外實習 時數 至多 八十小時 80小時",
-        "校外實習課程之開設 學分 實習時數 實施要點",
+        "每一學分 校外實習 時數 上限 規定 實施要點",
+        "校外實習課程之開設 學分 實習時數 換算 計算基準",
     ),
     "R_HOURS_PER_TERM": (
-        "單一學期 校外實習 時數 不超過 七百二十小時 720小時",
-        "校外實習課程之開設 在學期間 實習總時數 整學期",
+        "單一學期 校外實習 總時數 上限 規定 實施要點",
+        "校外實習課程之開設 整學期 在學期間 實習總時數",
     ),
     "R_DAILY_WEEKLY": (
-        "每日 正常實習時間 不超過 八小時 每週 四十小時 40小時",
+        "每日 正常實習時間 每週 實習時數 上限 規定",
         "實習時間 延長 休息日 休假日 契約書",
     ),
     "R_DEPT_SCHEDULE": (
-        "資訊管理系 產業實習 大四下 研二上 學分 每周 3.5天",
-        "實習時間 每周不得低於 3.5天 注意事項 實施辦法",
+        "資訊管理系 產業實習 課別 學分 期間 每週實習天數 實施辦法",
+        "實習時間 每周天數 請假 補滿缺席時數 注意事項",
     ),
     "R_FOREIGN_HOURS": (
-        "境外生 僱傭型 校外實習 每週工作時數 20小時 二十小時",
+        "境外生 僱傭型 校外實習 每週工時 上限 規定",
         "就業服務法 工作許可 勞務提供 工作事實",
     ),
     "R_INSURANCE": (
@@ -62,7 +62,7 @@ _ITEM_QUERY_SYNONYMS: dict[str, tuple[str, str]] = {
     ),
     "R_ORG_QUALIFICATION": (
         "合作機構 條件 依法設立 登記 重大職業災害 勞動基準法 派遣業務",
-        "實習機構 評估 篩選 最近二年 性別平等工作法",
+        "實習機構 評估 篩選 勞動法規 性別平等工作法",
     ),
     "R_CONTRACT": (
         "實習合約書之內容 書面契約 必要事項 實習課程名稱 實習學分數",
@@ -88,7 +88,7 @@ EXECUTOR_PROMPT_TEMPLATE = """你是「輔仁大學資管系校外實習資格�
 3. 衝突處理：若系級與上位（校級或教育部）規定對同一事項寫法衝突，或【衝突清單】已標示該要件存在衝突，系統不自行選擇適用何者，必須直接判為 DISPUTED（轉人工確認），並於 cites 同時列出兩邊衝突條號。
 4. 衝突清單回應：對於【衝突清單】上的每一項 conflict_id，都必須在 conflict_responses 中說明處理方式（例如標註為需人工確認，並並列衝突條號，不可選邊或宣稱無效）。
 5. FACT 類（事實認定）要件：若案件實際工作內容與契約類型標示不一致（例如契約寫非僱傭，但實際獨立作業、受 KPI 考核、遲到扣津貼等），或證據不足以認定，必須判為 DISPUTED（或證據不足時判 INSUFFICIENT），不可直接判 PASS 或 FAIL。
-6. THRESHOLD 類（門檻計算）要件與缺資料處理：當本階段需要由你判定時，請先從檢索片段找出對應數值門檻，再與案件數值比對計算後判定。若計算所需的案件欄位缺失（如學分、時數未填或程式規則顯示缺欄位），必須判為 INSUFFICIENT 並說明待補件欄位；嚴禁自行猜測、捏造數字，或拿系級規定（例如 4 學分）或上限（例如每學分 80 小時）回推。
+6. THRESHOLD 類（門檻計算）要件與缺資料處理：當本階段需要由你判定時，必須完全依據上方【規章檢索片段】中載明的數值門檻與案件數值進行比對計算；若檢索片段未載明門檻數字，不得憑記憶自行補上。若計算所需的案件欄位缺失（如學分、時數等必要數值未填或程式規則顯示缺欄位），必須判為 INSUFFICIENT 並說明待補件欄位，嚴禁自行猜測、捏造數字，或拿其他規章的預設學分數或上限數字回推。
 7. DOCUMENT 類或證據不足：若缺少必要文件或關鍵事實不足以支持符合／不符合，判為 INSUFFICIENT；若所需文件已檢附（例如 attachments 含 CONTRACT 或程式規則狀態顯示 passed=True），因案件資料本就不含合約逐條全文，只要無明確違反規章情事即判 PASS，不可因未見合約內部條款細節而改判 INSUFFICIENT。
 
 【輸出格式要求】
@@ -235,7 +235,7 @@ def _try_deterministic_claim(item: CaseItem, rr: RuleCheckResult | None, case: C
 
 
 def _build_queries(item: CaseItem, case: Case, conflicts: list[Conflict]) -> list[str]:
-    """步驟 2：為單一要件產生 1～2 個固定查詢字串（要件說明＋同義詞＋案件關鍵事實）。"""
+    """步驟 2：為單一要件產生 1～2 個固定查詢字串（優先使用 CaseItem.question，輔以中性同義詞）。"""
     syn1, syn2 = _ITEM_QUERY_SYNONYMS.get(item.item_id, (item.question, ""))
     ins = case.internship
     stu = case.student
@@ -254,21 +254,17 @@ def _build_queries(item: CaseItem, case: Case, conflicts: list[Conflict]) -> lis
 
     related_topics = [c.topic for c in conflicts if item.item_id in c.item_ids and c.topic]
 
-    q1_parts = [item.question, syn1]
-    if related_topics:
-        q1_parts.extend(related_topics)
-    q1 = " ".join(p for p in q1_parts if p).strip()
+    if item.type == ItemType.THRESHOLD and item.question:
+        # 門檻題優先以中性的 CaseItem.question 作為第一查詢，第二查詢再輔以不含門檻數字的同義詞
+        q1_parts = [item.question, *related_topics]
+        q2_parts = [syn1, syn2, " ".join(case_hints)]
+    else:
+        q1_parts = [item.question, syn1, *related_topics]
+        q2_parts = [syn2 or item.question, " ".join(case_hints)]
+        if item.type == ItemType.FACT and ins.facts:
+            q2_parts.append(" ".join(ins.facts[:3]))
 
-    q2_parts = [syn2 or item.question, " ".join(case_hints)]
-    if item.type == ItemType.FACT and ins.facts:
-        q2_parts.append(" ".join(ins.facts[:3]))
-    elif item.type == ItemType.THRESHOLD:
-        if ins.credits is not None:
-            q2_parts.append(f"{ins.credits:g}學分")
-        if ins.hours is not None:
-            q2_parts.append(f"{ins.hours:g}小時")
-        if ins.days_per_week is not None:
-            q2_parts.append(f"{ins.days_per_week:g}天")
+    q1 = " ".join(p for p in q1_parts if p).strip()
     q2 = " ".join(p for p in q2_parts if p).strip()
 
     queries = [q1] if q1 else []

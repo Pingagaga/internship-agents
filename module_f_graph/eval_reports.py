@@ -34,11 +34,21 @@ def _token_label(value: int | None) -> str:
     return "未知" if value is None else str(value)
 
 
+def _usage_fields(run: "Run") -> dict:
+    return dict(
+        llm_attempts=run.llm_attempts, llm_calls=run.llm_calls,
+        failed_attempts=_json_list(run.failed_attempts), input_tokens=run.input_tokens,
+        output_tokens=run.output_tokens, input_plus_output_tokens=run.input_tokens + run.output_tokens,
+        thoughts_tokens=run.thoughts_tokens, provider_total_tokens=run.provider_total_tokens,
+        finish_reason=_json_list(run.finish_reason), max_output_tokens=_json_list(run.max_output_tokens),
+    )
+
+
 def _rows(run: "Run", expected: dict) -> tuple[list[dict], dict]:
     item_rows = []
     required = expected.get("must_cite_any", {})
     labels = expected["items"]
-    for item_id in dict.fromkeys([*labels, *required, *run.predictions]):
+    for item_id in dict.fromkeys([*labels, *required, *(run.input_item_ids or []), *run.predictions]):
         prediction = run.predictions.get(item_id)
         needs_cites = required.get(item_id, [])
         actual_cites = prediction.cites if prediction else []
@@ -57,16 +67,15 @@ def _rows(run: "Run", expected: dict) -> tuple[list[dict], dict]:
     threshold = run.predictions.get("R_HOURS_PER_CREDIT")
     checker_threshold_cites = threshold.cites if threshold and run.checker_threshold is not None else []
     overall = _value(run.overall)
+    overall_comparable = run.input_item_ids is None or set(run.input_item_ids) == set(labels)
     return item_rows, dict(
         mode=run.mode, case_id=run.case_id, expected_overall=expected["overall"],
-        actual_overall=overall, overall_ok=not run.error and overall == expected["overall"],
+        actual_overall=overall, overall_comparable=overall_comparable,
+        overall_ok=(not run.error and overall == expected["overall"]) if overall_comparable else None,
+        input_item_ids=_json_list(run.input_item_ids),
         correct_items=sum(row["correct"] is True for row in item_rows), expected_items=len(labels),
         extra_items=sum(row["item_id"] in run.predictions and not row["expected_verdict"] for row in item_rows),
-        llm_attempts=run.llm_attempts, llm_calls=run.llm_calls,
-        failed_attempts=_json_list(run.failed_attempts), input_tokens=run.input_tokens,
-        output_tokens=run.output_tokens, input_plus_output_tokens=run.input_tokens + run.output_tokens,
-        thoughts_tokens=run.thoughts_tokens, provider_total_tokens=run.provider_total_tokens,
-        finish_reason=_json_list(run.finish_reason), max_output_tokens=_json_list(run.max_output_tokens),
+        **_usage_fields(run),
         simulated_calls=run.simulated_calls, seconds=round(run.seconds, 4),
         checker_search_ok=run.checker_search_ok,
         executor_hours_per_credit=_value(run.executor_threshold),
@@ -91,7 +100,9 @@ def _rate(correct: int, total: int) -> str:
     return f"{correct / total:.1%}" if total else "—"
 
 
-def write_reports(path: Path, runs: list["Run"], expected: dict, *, live: bool) -> None:
+def write_reports(
+    path: Path, runs: list["Run"], expected: dict, *, live: bool, preprocessing: Iterable["Run"] = (),
+) -> None:
     """輸出逐要件、案例、信心校準與 Markdown 摘要。"""
     items, cases = [], []
     for run in runs:
@@ -103,6 +114,12 @@ def write_reports(path: Path, runs: list["Run"], expected: dict, *, live: bool) 
         "must_cite_any", "actual_cites", "citation_ok", "correct", "confidence",
     ))
     _write_csv(path / "cases.csv", cases)
+    if live:
+        _write_csv(path / "preprocessing.csv", [
+            dict(case_id=run.case_id, input_item_ids=_json_list(run.input_item_ids),
+                 seconds=round(run.seconds, 4), error=run.error, **_usage_fields(run))
+            for run in preprocessing
+        ])
 
     calibration = []
     for confidence in (Confidence.HIGH, Confidence.MEDIUM):
@@ -114,11 +131,13 @@ def write_reports(path: Path, runs: list["Run"], expected: dict, *, live: bool) 
 
     lines = [
         "# F 模組評測摘要", "",
-        "執行環境：正式模組與模型。" if live else
+        "正式評測：每案共用一次 C 擷取。前處理用量另列於 preprocessing.csv，"
+        "並從各模式的 12 次案件預算保留同等額度。" if live else
         "執行環境：全 Fake。基準組使用一次模擬回應驗證報表，正式模型呼叫為零。",
         "",
         "要件正確須同時符合預期 verdict 與必備引用（若有）。額外要件列於 CSV，"
-        "不列入正確率分母。未產出預期要件視為不符。信心校準只採有信心欄位的已標註要件。",
+        "不列入正確率分母。未產出預期要件視為不符。信心校準只採有信心欄位的已標註要件。"
+        "輸入要件與標註不一致時，保留實際 overall，但不計入案件整體正確率。",
         "",
         "輸入＋候選輸出沿用原紀錄，不含 Gemini 思考 token。思考與供應商總 Token 分別取自 Gemini 回報的欄位，"
         "有缺值或沒有成功呼叫時顯示未知（CSV 留空）。0 代表已知零用量。",
@@ -128,11 +147,14 @@ def write_reports(path: Path, runs: list["Run"], expected: dict, *, live: bool) 
     ]
     for mode in dict.fromkeys(row["mode"] for row in cases):
         rows = [row for row in cases if row["mode"] == mode]
+        comparable = [row for row in rows if row["overall_ok"] is not None]
         called = [row for row in rows if row["llm_calls"]]
+        overall_score = (f"{sum(row['overall_ok'] for row in comparable)}/{len(comparable)}"
+                         if comparable else "—")
         thoughts = complete_token_sum(row["thoughts_tokens"] for row in called)
         provider_total = complete_token_sum(row["provider_total_tokens"] for row in called)
         lines.append(
-            f"| {mode} | {sum(row['overall_ok'] for row in rows)}/{len(rows)} | "
+            f"| {mode} | {overall_score} | "
             f"{sum(row['correct_items'] for row in rows)}/{sum(row['expected_items'] for row in rows)} | "
             f"{sum(row['llm_attempts'] for row in rows)}/{sum(row['llm_calls'] for row in rows)} | "
             f"{sum(row['input_plus_output_tokens'] for row in rows)} | "

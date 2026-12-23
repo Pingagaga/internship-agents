@@ -39,6 +39,7 @@ class Run:
     case_id: str
     mode: str
     predictions: dict[str, Prediction] = field(default_factory=dict)
+    input_item_ids: list[str] | None = None
     overall: Verdict | None = None
     seconds: float = 0.0
     llm_attempts: int = 0
@@ -76,6 +77,7 @@ def _baseline(case: Case, corpus, *, live: bool, run: Run) -> list[Claim]:
             hits.setdefault(hit.chunk_id, {"cite": hit.cite, "text": hit.text})
     payload = {
         "application": case.raw_text,
+        "case_facts": case.model_dump(mode="json", include={"student", "internship", "attachments"}),
         "items": [item.model_dump(mode="json") for item in case.items],
         "snippets": list(hits.values()),
     }
@@ -112,16 +114,54 @@ def _predictions(outputs, doc_ids: set[str]) -> dict[str, Prediction]:
     return results
 
 
-def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
-    result = Run(case.case_id, mode)
+@contextmanager
+def _measure_run(limit: int, result: Run) -> Iterator[None]:
+    with _RUN_LOCK, _call_budget(limit, result):
+        before, started = len(llm.CALLS), perf_counter()
+        failed_before = len(llm.FAILED_ATTEMPTS)
+        try:
+            yield
+        finally:
+            records = llm.CALLS[before:]
+            result.seconds = perf_counter() - started
+            result.llm_calls = len(records)
+            result.failed_attempts = llm.FAILED_ATTEMPTS[failed_before:]
+            result.input_tokens = sum(record["in"] for record in records)
+            result.output_tokens = sum(record["out"] for record in records)
+            result.thoughts_tokens = complete_token_sum(record.get("thoughts_tokens") for record in records)
+            result.provider_total_tokens = complete_token_sum(record.get("total_tokens") for record in records)
+            for record in records:
+                reason = record.get("finish_reason")
+                # SDK 的停止原因是列舉名稱，只將此格式輸出至報表。
+                result.finish_reason.append(
+                    reason if isinstance(reason, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason) else None
+                )
+                result.max_output_tokens.append(record.get("max_output_tokens"))
+
+
+def _extract_for_comparison(source: Case, preprocess) -> tuple[Case | None, Run]:
+    result = Run(source.case_id, "preprocess")
+    with _measure_run(CALL_LIMIT, result):
+        try:
+            case = preprocess.case_extract(source.raw_text, source.case_id)
+            if case.case_id != source.case_id:
+                raise ValueError("C 擷取後的案件代號與輸入不符")
+            result.input_item_ids = [item.item_id for item in case.items]
+            return case, result
+        except Exception as exc:
+            result.error = type(exc).__name__
+    return None, result
+
+
+def _evaluate(case: Case, mode: str, modules, *, live: bool, shared_attempts: int = 0) -> Run:
+    result = Run(case.case_id, mode, input_item_ids=[item.item_id for item in case.items])
     if mode == "checker_no_rule" and live:
         # 等 D 的查詢與提示通過離線驗證後，才可執行正式消融。
         result.error = NO_RULE_LIVE_BLOCK
         return result
-    limit = (1 if mode == "baseline" else CALL_LIMIT) if live else 0
-    with _RUN_LOCK, _call_budget(limit, result):
-        before, started = len(llm.CALLS), perf_counter()
-        failed_before = len(llm.FAILED_ATTEMPTS)
+    max_attempts = 1 if mode == "baseline" else CALL_LIMIT
+    limit = min(max_attempts, CALL_LIMIT - shared_attempts) if live else 0
+    with _measure_run(limit, result):
         try:
             if mode == "baseline":
                 outputs = _baseline(case, modules["A"], live=live, run=result)
@@ -131,7 +171,7 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
                 graph = _build_graph(
                     case.case_id, None if live else set("ABCDE"), interactive=False,
                     stop_after=stop_after, rule_check_enabled=mode != "checker_no_rule",
-                    fixture_case=None if live else case,
+                    fixture_case=case,
                 )
                 state = graph.invoke(_initial_state(case.raw_text))
                 result.nodes = [entry.node for entry in state["log"]]
@@ -158,22 +198,6 @@ def _evaluate(case: Case, mode: str, modules, *, live: bool) -> Run:
         except Exception as exc:
             # 不將代理原文、提示詞或 API 錯誤正文寫入報表。
             result.error = type(exc).__name__
-        finally:
-            records = llm.CALLS[before:]
-            result.seconds = perf_counter() - started
-            result.llm_calls = len(records)
-            result.failed_attempts = llm.FAILED_ATTEMPTS[failed_before:]
-            result.input_tokens = sum(record["in"] for record in records)
-            result.output_tokens = sum(record["out"] for record in records)
-            result.thoughts_tokens = complete_token_sum(record.get("thoughts_tokens") for record in records)
-            result.provider_total_tokens = complete_token_sum(record.get("total_tokens") for record in records)
-            for record in records:
-                reason = record.get("finish_reason")
-                # SDK 的停止原因是列舉名稱，只將此格式輸出至報表。
-                result.finish_reason.append(
-                    reason if isinstance(reason, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason) else None
-                )
-                result.max_output_tokens.append(record.get("max_output_tokens"))
     return result
 
 
@@ -197,12 +221,20 @@ def run_evaluation(
     modules = load_modules(None if live else set("ABCDE"))
     output = output_root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     output.mkdir(parents=True, exist_ok=False)
-    runs = [
-        _evaluate(case, mode, modules, live=live)
-        for mode in MODES for case in cases
-        if mode != "checker_no_rule" or case.case_id == "N02"
-    ]
-    write_reports(output, runs, expected, live=live)
+    preprocessing, runs = [], []
+    for source in cases:
+        case, preparation = _extract_for_comparison(source, modules["C"]) if live else (source, None)
+        if preparation is not None:
+            preprocessing.append(preparation)
+        for mode in MODES:
+            if mode == "checker_no_rule" and source.case_id != "N02":
+                continue
+            if case is None:
+                runs.append(Run(source.case_id, mode, input_item_ids=[], error="CaseExtractionFailed"))
+                continue
+            shared_attempts = preparation.llm_attempts if preparation is not None else 0
+            runs.append(_evaluate(case, mode, modules, live=live, shared_attempts=shared_attempts))
+    write_reports(output, runs, expected, live=live, preprocessing=preprocessing)
     return output
 
 

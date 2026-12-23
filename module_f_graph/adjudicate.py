@@ -141,6 +141,7 @@ def adjudicate(
         cites = agent_cites
         human_reason = "代理判定需人工確認"
         retry = False
+        verified_basis = False
         first_round_agreement = agrees and not bad_agent_cite and state["round"] == 1
         if human_conflicts:
             human_reason = "規章衝突"
@@ -159,6 +160,8 @@ def adjudicate(
             first_round_agreement = first_round_agreement and claim.verdict == verdict
         elif item.type == ItemType.THRESHOLD and result.applicable and result.passed is not None:
             verdict = Verdict.PASS if result.passed else Verdict.FAIL
+            # 可重算的程式門檻是實質依據。E 目前未回傳逐要件的證據支持狀態。
+            verified_basis = True
             cites, reason = result.cites, result.formula or "採用規則計算結果"
             wrong_agents = [name for name, output in (("執行", claim), ("查核", review))
                             if output is not None and output.verdict != verdict]
@@ -228,6 +231,7 @@ def adjudicate(
             agreed_in_first_round=first_round_agreement,
             has_conflict=bool(item_conflicts),
             checker_added_cites=bool(set(check_cites).intersection(cites) - set(exec_cites)),
+            verified_basis=verified_basis,
             search_ok=search_ok,
         )
         if confidence == Confidence.LOW and verdict != Verdict.DISPUTED:

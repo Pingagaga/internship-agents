@@ -124,3 +124,5 @@ python -m module_f_graph.demo --evidence SCH-IMPL-20250501#5
 查詢的 `source`：`llm` 是查核代理自行產生，`program` 是模型失敗時的程式備援，`unreported` 是查核模組沒有回報。檔名以「模擬_」開頭、`simulated` 為 `true` 的紀錄不是模型的真實判定。
 
 紀錄含申請原文，`runs/` 已排除在 git 之外；不要用真實個案的個人資料。
+
+供全組核對的紀錄放在 [`docs/run_records/`](docs/run_records/README.md)，只放虛構案例。

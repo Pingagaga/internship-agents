@@ -46,7 +46,7 @@ def _scripted_reply(prompt: str, kind: str) -> dict:
     if kind.startswith("L3a.executor"):
         claims = []
         for item in items:
-            wanted = [_ORG_LAW] if item == _ORG else ["SCH-IMPL-20250501:第", "MOE-LAW-COOP-20250623:第"]
+            wanted = [_ORG_LAW] if item == _ORG else ["SCH-IMPL-20260423:第", "MOE-LAW-COOP-20250623:第"]
             cite = next((cite for want in wanted for cite in cites if cite.startswith(want)), cites[0])
             claims.append({
                 "item_id": item, "verdict": "DISPUTED" if item == "R_INSURANCE" else "PASS", "cites": [cite],

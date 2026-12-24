@@ -59,9 +59,9 @@ def test_A_chunks_have_cite(impl):
 
 
 def test_A_search_respects_doc_ids(impl):
-    hits = _call(impl("module_a_corpus.retriever", "regs_search"), "實習保險", ["SCH-IMPL-20250501"], k=3)
+    hits = _call(impl("module_a_corpus.retriever", "regs_search"), "實習保險", ["SCH-IMPL-20260423"], k=3)
     assert all(isinstance(h, SearchHit) for h in hits)
-    assert all(h.doc_id == "SCH-IMPL-20250501" for h in hits), "regs_search 不可回傳 doc_ids 以外的文件"
+    assert all(h.doc_id == "SCH-IMPL-20260423" for h in hits), "regs_search 不可回傳 doc_ids 以外的文件"
 
 
 def test_A_search_full(impl):
@@ -97,8 +97,8 @@ def test_B_resolve_conflict_precedence(impl):
 
 def test_B_citation_verify(impl):
     fn = impl("module_b_rules.tools", "citation_verify")
-    ok = _call(fn, "SCH-IMPL-20250501:第4點")
-    bad = _call(fn, "SCH-IMPL-20250501:第99點")
+    ok = _call(fn, "SCH-IMPL-20260423:第4點")
+    bad = _call(fn, "SCH-IMPL-20260423:第99點")
     assert isinstance(ok, CitationCheck) and ok.exists and not bad.exists
 
 

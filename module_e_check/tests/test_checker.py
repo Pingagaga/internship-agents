@@ -44,7 +44,7 @@ def _rev(out: CheckOutput, item_id: str):
 # ───── 第一層：完整性 ─────
 def test_missing_claim_gets_incomplete_review(monkeypatch):
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20250501:第4點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools())
     assert out.completeness_ok is False
     r = _rev(out, "R_HOURS_PER_TERM")
@@ -54,7 +54,7 @@ def test_missing_claim_gets_incomplete_review(monkeypatch):
 def test_claim_without_cite_is_incomplete(monkeypatch):
     _no_llm(monkeypatch)
     claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=[]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools())
     assert out.completeness_ok is False
     assert _rev(out, "R_HOURS_PER_CREDIT").error_type == ErrorType.INCOMPLETE
@@ -62,8 +62,8 @@ def test_claim_without_cite_is_incomplete(monkeypatch):
 
 def test_all_correct_agrees(monkeypatch):
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20250501:第4點"]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20260423:第4點"]),
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools())
     assert out.completeness_ok is True
     assert all(r.agrees and r.error_type == ErrorType.NONE for r in out.reviews)
@@ -72,19 +72,19 @@ def test_all_correct_agrees(monkeypatch):
 # ───── 第二層 a：條號查核 ─────
 def test_nonexistent_cite_is_wrong_article(monkeypatch):
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20250501:第99點"]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20260423:第99點"]),
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools())
     r = _rev(out, "R_HOURS_PER_CREDIT")
     assert r.error_type == ErrorType.WRONG_ARTICLE and not r.agrees
-    assert "SCH-IMPL-20250501:第99點" not in r.cites
+    assert "SCH-IMPL-20260423:第99點" not in r.cites
     assert "第99點" not in "".join(r.added_cites)
 
 
 def test_cite_spelling_is_normalized(monkeypatch):
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20250501:第 四 點"]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第四點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.FAIL, cites=["SCH-IMPL-20260423:第 四 點"]),
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第四點"])]
     out = run_checker(_view("N02", claims), _tools())
     assert all(r.agrees for r in out.reviews)
 
@@ -92,8 +92,8 @@ def test_cite_spelling_is_normalized(monkeypatch):
 # ───── 第二層 b：數值查核（驗收：N02 錯誤主張）─────
 def test_N02_wrong_pass_is_wrong_value(monkeypatch):
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"]),
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools())
     r = _rev(out, "R_HOURS_PER_CREDIT")
     assert r.agrees is False and r.error_type == ErrorType.WRONG_VALUE
@@ -103,8 +103,8 @@ def test_N02_wrong_pass_is_wrong_value(monkeypatch):
 def test_N02_without_rule_check_does_not_use_view_rule_results(monkeypatch):
     """消融：tools 沒有 rule_check 時，不可偷用 view.rule_results 判出 WRONG_VALUE。"""
     _no_llm(monkeypatch)
-    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]),
-              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    claims = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"]),
+              ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
     out = run_checker(_view("N02", claims), _tools(with_rule_check=False))
     assert _rev(out, "R_HOURS_PER_CREDIT").error_type != ErrorType.WRONG_VALUE
 
@@ -117,7 +117,7 @@ def _s2_claims(ins_cites=("DEPT-IMPL-20141008:第4條",), ins_verdict=Verdict.PA
         if it.item_id == "R_INSURANCE":
             out.append(ClaimSummary(item_id=it.item_id, verdict=ins_verdict, cites=list(ins_cites)))
         else:
-            out.append(ClaimSummary(item_id=it.item_id, verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]))
+            out.append(ClaimSummary(item_id=it.item_id, verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"]))
     return out
 
 
@@ -127,15 +127,15 @@ def test_S2_dept_only_insurance_is_disputed(monkeypatch):
     r = _rev(out, "R_INSURANCE")
     assert r.verdict == Verdict.DISPUTED and r.agrees is False
     assert r.error_type == ErrorType.INCOMPLETE
-    assert "SCH-IMPL-20250501:第9點第1款" in r.added_cites
-    assert "DEPT-IMPL-20141008:第4條" in r.cites and "SCH-IMPL-20250501:第9點第1款" in r.cites
+    assert "SCH-IMPL-20260423:第9點第1款" in r.added_cites
+    assert "DEPT-IMPL-20141008:第4條" in r.cites and "SCH-IMPL-20260423:第9點第1款" in r.cites
     assert out.completeness_ok is False
     assert "無效" not in r.feedback and "失效" not in r.feedback
 
 
 def test_S2_disputed_with_both_sides_agrees(monkeypatch):
     _no_llm(monkeypatch)
-    claims = _s2_claims(ins_cites=("DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"),
+    claims = _s2_claims(ins_cites=("DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"),
                         ins_verdict=Verdict.DISPUTED)
     out = run_checker(_view("S2", claims), _tools())
     r = _rev(out, "R_INSURANCE")
@@ -174,8 +174,8 @@ class ScriptedLLM:
 
 
 def _n02_wrong_claims():
-    return [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]),
-            ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    return [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"]),
+            ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
 
 
 def test_llm_path_two_calls_and_post_checks(monkeypatch):
@@ -184,10 +184,10 @@ def test_llm_path_two_calls_and_post_checks(monkeypatch):
                      "R_HOURS_PER_TERM": ["單一學期 時數", "七百二十小時"]}},
         {"reviews": [
             {"item_id": "R_HOURS_PER_CREDIT", "agrees": True, "verdict": "PASS",
-             "cites": ["SCH-IMPL-20250501:第4點", "FAKE-DOC:第1條"], "error_type": "NONE",
+             "cites": ["SCH-IMPL-20260423:第4點", "FAKE-DOC:第1條"], "error_type": "NONE",
              "feedback": "該規定已失效", "added_cites": ["FAKE-DOC:第2條"]},
             {"item_id": "R_HOURS_PER_TERM", "agrees": True, "verdict": "PASS",
-             "cites": ["SCH-IMPL-20250501:第4點"], "error_type": "NONE", "feedback": "300 未超過 720",
+             "cites": ["SCH-IMPL-20260423:第4點"], "error_type": "NONE", "feedback": "300 未超過 720",
              "added_cites": []}]})
     monkeypatch.setattr(llm_steps, "llm", fake)
     out = run_checker(_view("N02", _n02_wrong_claims()), _tools())
@@ -239,11 +239,11 @@ def test_round2_only_dispute_items(monkeypatch):
     fake = ScriptedLLM(
         {"queries": {"R_INSURANCE": ["實習 保險 新舊版本", "傷害保險 校級 系級 層級"]}},
         {"reviews": [{"item_id": "R_INSURANCE", "agrees": False, "verdict": "DISPUTED",
-                      "cites": ["SCH-IMPL-20250501:第9點第1款"], "error_type": "INCOMPLETE",
+                      "cites": ["SCH-IMPL-20260423:第9點第1款"], "error_type": "INCOMPLETE",
                       "feedback": "系級與校級寫法衝突。", "added_cites": []}]})
     monkeypatch.setattr(llm_steps, "llm", fake)
     card = DisputeCard(item_id="R_INSURANCE", exec_verdict=Verdict.PASS, exec_cites=["DEPT-IMPL-20141008:第4條"],
-                       check_verdict=Verdict.DISPUTED, check_cites=["SCH-IMPL-20250501:第9點第1款"],
+                       check_verdict=Verdict.DISPUTED, check_cites=["SCH-IMPL-20260423:第9點第1款"],
                        diff_type=DiffType.VERSION, round=1)
     out = run_checker(_view("S2", _s2_claims(), round_=2, cards=[card]), _tools())
     assert [r.item_id for r in out.reviews] == ["R_INSURANCE"]
@@ -251,7 +251,7 @@ def test_round2_only_dispute_items(monkeypatch):
     assert "VERSION" in fake.prompts[0] and "第二輪" in fake.prompts[0]
     r = out.reviews[0]
     assert r.verdict == Verdict.DISPUTED
-    assert {"DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"} <= set(r.cites)
+    assert {"DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"} <= set(r.cites)
 
 
 def test_prompts_documented():
@@ -514,7 +514,7 @@ def test_full_mode_keeps_catalog_description(monkeypatch):
 
 
 # ───── 「檢索工具正常執行」vs「已取得支持判定的實質證據」─────
-_ORG, _ORG_CITE = "R_ORG_QUALIFICATION", "SCH-IMPL-20250501:第5點"
+_ORG, _ORG_CITE = "R_ORG_QUALIFICATION", "SCH-IMPL-20260423:第5點"
 _NO_EVIDENCE = "未取得支持判定的獨立證據"
 
 
@@ -570,7 +570,7 @@ def _round2_org(monkeypatch, llm, check_verdict=Verdict.FAIL):
     case = fakes.load_case("N02").model_copy(
         update={"items": [CaseItem(item_id=_ORG, type=ItemType.RULE_TEXT, question="合作機構資格")]})
     card = DisputeCard(item_id=_ORG, exec_verdict=Verdict.PASS, exec_cites=[_ORG_CITE],
-                       check_verdict=check_verdict, check_cites=["SCH-IMPL-20250501:第4點", "FAKE-DOC:第1條"],
+                       check_verdict=check_verdict, check_cites=["SCH-IMPL-20260423:第4點", "FAKE-DOC:第1條"],
                        diff_type=DiffType.ARTICLE, round=1)
     view = CheckView(case=case, applicable_doc_ids=[], round=2, dispute_cards=[card],
                      exec_claims=[ClaimSummary(item_id=_ORG, verdict=Verdict.PASS, cites=[_ORG_CITE])])
@@ -590,7 +590,7 @@ def _round2_org(monkeypatch, llm, check_verdict=Verdict.FAIL):
 def test_round2_without_llm_verdict_keeps_round1_verdict(monkeypatch, replies):
     r = _round2_org(monkeypatch, ScriptedLLM(*replies) if replies else None)
     assert r.verdict == Verdict.FAIL and r.agrees is False
-    assert r.cites == ["SCH-IMPL-20250501:第4點"]                   # 上一輪條號仍要過 citation_verify
+    assert r.cites == ["SCH-IMPL-20260423:第4點"]                   # 上一輪條號仍要過 citation_verify
     assert "沿用上一輪查核判定" in r.feedback
 
 
@@ -610,7 +610,7 @@ def test_round2_llm_can_still_change_verdict(monkeypatch):
 
 # ───── 查詢紀錄：要件與來源 ─────
 def _n02_claims():
-    return [ClaimSummary(item_id=i, verdict=v, cites=["SCH-IMPL-20250501:第4點"])
+    return [ClaimSummary(item_id=i, verdict=v, cites=["SCH-IMPL-20260423:第4點"])
             for i, v in (("R_HOURS_PER_CREDIT", Verdict.FAIL), ("R_HOURS_PER_TERM", Verdict.PASS))]
 
 
@@ -662,7 +662,7 @@ def test_queries_empty_when_no_search_tool(monkeypatch):
     (ItemType.DOCUMENT, "待確認", Verdict.PASS, True),
 ])
 def test_pass_must_match_fact_checks(monkeypatch, item_type, result, verdict, agrees):
-    item, cite = "R_ORG_QUALIFICATION", "SCH-IMPL-20250501:第4點"
+    item, cite = "R_ORG_QUALIFICATION", "SCH-IMPL-20260423:第4點"
 
     def fake(prompt, kind="", **kw):
         if kind == "查核-查詢":
@@ -754,7 +754,7 @@ def test_no_refill_when_not_needed(monkeypatch, first):
 
 
 def test_judge_prompt_contains_full_snippet(monkeypatch):
-    """關鍵句可能在條文後段（SCH-IMPL-20250501#5 的「勿由學生自行尋覓」在第 362 字）。"""
+    """關鍵句可能在條文後段（SCH-IMPL-20260423#5 的「勿由學生自行尋覓」在第 362 字）。"""
     tools = _tools()
     hit = tools["regs_search_full"]("時數", k=1)[0]
     text = "前" * 2000 + "條文末句"
@@ -920,8 +920,8 @@ def test_no_open_facts_when_all_settled(monkeypatch):
     ("F2.", "", "無關"),                              # D06：待確認直接改成無關
     ("F2.", _ORG_CITE, "無關"),
     ("F2.", "", "符合"),                              # 沒有條號
-    ("F2.", "SCH-IMPL-20250501:第99點", "符合"),       # 條號不存在
-    ("F2.", "SCH-IMPL-20250501:第4點", "符合"),        # 條號存在，但這一輪沒有取回
+    ("F2.", "SCH-IMPL-20260423:第99點", "符合"),       # 條號不存在
+    ("F2.", "SCH-IMPL-20260423:第4點", "符合"),        # 條號存在，但這一輪沒有取回
 ])
 def test_second_round_cannot_drop_open_fact(monkeypatch, second):
     r, prompts = _round2(monkeypatch, _numbered(("F1.", _ORG_CITE, "符合"), second))

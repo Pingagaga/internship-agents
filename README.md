@@ -98,7 +98,7 @@ python -m module_f_graph.demo --evidence MOE-LAW-COOP-20250623#30
 ```powershell
 $env:GOOGLE_API_KEY = "你的金鑰"
 python -m module_f_graph.demo
-python -m module_f_graph.demo --evidence SCH-IMPL-20250501#5
+python -m module_f_graph.demo --evidence SCH-IMPL-20260423#5
 ```
 
 ### 案例來源

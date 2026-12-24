@@ -7,7 +7,7 @@
 3. 所有 model 都可以用 Model.model_validate(dict) 驗證、用 .model_dump() 轉回 dict／JSON。
 
 名詞對照：
-  cite        條號引用，格式固定為 "<doc_id>:<article_id>"，例："SCH-IMPL-20250501:第4點第2款"
+  cite        條號引用，格式固定為 "<doc_id>:<article_id>"，例："SCH-IMPL-20260423:第4點第2款"
   article_id  條號，一律用 common.textnorm.canon_article() 正規化（阿拉伯數字、無空白）
 """
 from __future__ import annotations
@@ -97,7 +97,7 @@ ITEM_CATALOG: dict[str, dict] = {
 
 class Document(BaseModel):
     """data/meta/documents.csv 的一列。"""
-    doc_id: str                      # 例："SCH-IMPL-20250501"、"DEPT-IMPL-20141008"
+    doc_id: str                      # 例："SCH-IMPL-20260423"、"DEPT-IMPL-20141008"
     doc_name: str
     level: Level
     issuer: str                      # 發布機關，例："教育部"、"輔仁大學"、"輔大資管系"

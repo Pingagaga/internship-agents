@@ -14,7 +14,7 @@ from module_f_graph.run_eval import run_evaluation
 from stubs import fakes
 
 ALL_FAKES = set("ABCDE")
-CITE = "SCH-IMPL-20250501:第4點"
+CITE = "SCH-IMPL-20260423:第4點"
 
 
 def _load(path):

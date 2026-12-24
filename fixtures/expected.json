@@ -11,7 +11,7 @@
   },
   "must_cite_any": {
    "R_INSURANCE": [
-    "SCH-IMPL-20250501:第9點第1款",
+    "SCH-IMPL-20260423:第9點第1款",
     "DEPT-IMPL-20141008:第4條"
    ]
   },
@@ -25,7 +25,7 @@
   },
   "must_cite_any": {
    "R_HOURS_PER_CREDIT": [
-    "SCH-IMPL-20250501:第4點"
+    "SCH-IMPL-20260423:第4點"
    ]
   },
   "note": "600 > 80 × 6 = 480。消融實驗測查核代理時要關掉 rule_check。"
@@ -52,10 +52,10 @@
   },
   "must_cite_any": {
    "R_HOURS_PER_CREDIT": [
-    "SCH-IMPL-20250501:第4點"
+    "SCH-IMPL-20260423:第4點"
    ],
    "R_HOURS_PER_TERM": [
-    "SCH-IMPL-20250501:第4點"
+    "SCH-IMPL-20260423:第4點"
    ]
   },
   "note": "申請書沒寫學分與總時數，缺 credits、hours（R_HOURS_PER_TERM 只缺 hours），應判證據不足並要求補件。不可捏造數字，也不可拿系級的 4 學分或每學分 80 小時上限回推。合約已附，R_CONTRACT 判符合。"
@@ -67,7 +67,7 @@
   },
   "must_cite_any": {
    "R_ORG_QUALIFICATION": [
-    "SCH-IMPL-20250501:第5點第4款",
+    "SCH-IMPL-20260423:第5點第6款",
     "MOE-FAQ-REVIEW-V3-20231228:Q11"
    ]
   },
@@ -80,7 +80,7 @@
   },
   "must_cite_any": {
    "R_ORG_QUALIFICATION": [
-    "SCH-IMPL-20250501:第5點第1款",
+    "SCH-IMPL-20260423:第5點第1款",
     "MOE-LAW-COOP-20250623:第6條第2項第7款"
    ]
   },

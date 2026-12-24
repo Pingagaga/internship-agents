@@ -134,6 +134,7 @@ def adjudicate(
                 check_cites=check_cites,
                 diff_type=_diff_type(item.type, exec_cites, check_cites, verify, documents),
                 round=state["round"],
+                open_facts=review.open_facts if review else [],
             )
 
         item_conflicts = conflicts[item_id]
@@ -197,7 +198,12 @@ def adjudicate(
                 )
             excluded = competing_cites - preferred_cites
             cites = [cite for cite in agent_cites if cite not in excluded]
-            if agrees:
+            if agrees and not review.judged:
+                # 查核模型沒有給出判定（例如忙線），所謂一致只是沿用執行代理的判定，不可採用。
+                human_reason = "查核代理未完成查核"
+                verdict = Verdict.DISPUTED
+                reason = "；".join(part for part in (f"{human_reason}，需人工確認", review.feedback) if part)
+            elif agrees:
                 verdict = review.verdict
                 reason = review.feedback or claim.reasoning or "兩代理判定一致"
             else:
@@ -222,6 +228,7 @@ def adjudicate(
                         check_verdict=review.verdict, check_cites=check_cites,
                         diff_type=_diff_type(item.type, exec_cites, check_cites, verify, documents),
                         round=state["round"],
+                        open_facts=review.open_facts,
                     )
             if state["round"] == 1 and card is not None and (not agrees or citation_error or missing_preferred):
                 pending.append(card)

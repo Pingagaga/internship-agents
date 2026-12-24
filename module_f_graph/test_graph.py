@@ -178,13 +178,14 @@ def test_rule_text_confidence_stays_medium_without_confirmed_support(review_scen
 
 
 @pytest.mark.parametrize(("article", "verdict", "confidence"), [
-    ("第5點", Verdict.PASS, Confidence.MEDIUM),
+    ("第5點", Verdict.DISPUTED, Confidence.LOW),
     ("第99點", Verdict.DISPUTED, Confidence.LOW),
 ])
 @pytest.mark.parametrize("has_hits", [False, True])
-def test_real_checker_fallback_preserves_verdict_without_confirmed_support(
+def test_real_checker_without_model_goes_to_human(
     monkeypatch, article, verdict, confidence, has_hits,
 ):
+    """查核模型沒有回答時，查核代理只是沿用執行代理的判定，不能當成查過。"""
     item = CaseItem(item_id="R_ORG_QUALIFICATION", type=ItemType.RULE_TEXT, question="實習合作機構資格")
     case = fakes.load_case("N02").model_copy(update={"items": [item]})
     cite = f"SCH-IMPL-20250501:{article}"
@@ -212,7 +213,36 @@ def test_real_checker_fallback_preserves_verdict_without_confirmed_support(
     report, _ = review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES - {"E"})
     assert report.items[0].verdict == verdict
     assert report.items[0].confidence == confidence
-    assert checked == ([1] if verdict == Verdict.PASS else [1, 2])
+    assert report.human_review_items == [item.item_id]
+    if article == "第5點":
+        assert "查核代理未完成查核" in report.items[0].reason
+    assert checked == ([1] if article == "第5點" else [1, 2])
+
+
+@pytest.mark.parametrize("exec_verdict", [Verdict.PASS, Verdict.INSUFFICIENT, Verdict.FAIL])
+@pytest.mark.parametrize("item_type", [ItemType.RULE_TEXT, ItemType.DOCUMENT])
+def test_unjudged_review_is_never_adopted(monkeypatch, item_type, exec_verdict):
+    """不論執行代理判什麼，查核沒完成就轉人工，不進第二輪，紀錄寫得出原因。"""
+    item = CaseItem(item_id="R_ORG_QUALIFICATION", type=item_type, question="實習合作機構資格")
+    case = fakes.load_case("N02").model_copy(update={"items": [item]})
+    cite, rounds = "SCH-IMPL-20250501:第5點", []
+
+    def checker(view, tools):
+        rounds.append(view.round)
+        return CheckOutput(completeness_ok=True, search_ok=True, reviews=[Review(
+            item_id=item.item_id, agrees=True, verdict=exec_verdict, cites=[cite], judged=False)])
+
+    monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
+    monkeypatch.setattr(fakes, "run_executor", lambda *_: ExecOutput(
+        claims=[Claim(item_id=item.item_id, verdict=exec_verdict, cites=[cite])]))
+    monkeypatch.setattr(fakes, "rule_check", lambda *_: RuleCheckResult(
+        item_id=item.item_id, applicable=True, cites=[cite]))
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    report, log = review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES)
+    final = report.items[0]
+    assert (final.verdict, final.confidence) == (Verdict.DISPUTED, Confidence.LOW)
+    assert "查核代理未完成查核" in final.reason and rounds == [1]
+    assert any("查核代理未完成查核" in entry.note for entry in log if entry.node == "adjudicate")
 
 
 def test_threshold_can_keep_high_with_independent_rule_calculation(monkeypatch):
@@ -556,3 +586,30 @@ def test_missing_fields_reach_report_and_survive_unverified_citation(monkeypatch
     assert schedule.verdict == Verdict.DISPUTED
     assert "缺少審查資料：credits、days_per_week" in schedule.reason and "效力待確認" in schedule.reason
     assert report_render(report, case)
+
+
+def test_dispute_card_carries_checker_open_facts(monkeypatch):
+    """查核代理第一輪的疑點要寫進爭點卡交給第二輪；執行代理的內容不在裡面。"""
+    case = fakes.load_case("N02")
+    item = case.items[0].model_copy(update={"type": ItemType.RULE_TEXT})
+    cite, views = "SCH-IMPL-20250501:第4點", []
+
+    def checker(view, tools):
+        views.append(view)
+        first = view.round == 1
+        return CheckOutput(completeness_ok=True, search_ok=True, reviews=[Review(
+            item_id=item.item_id, agrees=not first, cites=[cite],
+            verdict=Verdict.INSUFFICIENT if first else Verdict.PASS,
+            open_facts=["F1. 查核疑點"] if first else [])])
+
+    monkeypatch.setattr(fakes, "case_extract", lambda *_: case.model_copy(update={"items": [item]}))
+    monkeypatch.setattr(fakes, "rule_check", lambda *_: RuleCheckResult(
+        item_id=item.item_id, applicable=True, cites=[cite]))
+    monkeypatch.setattr(fakes, "rule_conflict", lambda *_: [])
+    monkeypatch.setattr(fakes, "run_executor", lambda *_: ExecOutput(
+        claims=[Claim(item_id=item.item_id, verdict=Verdict.PASS, cites=[cite], reasoning="執行理由")]))
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    review_case(case.raw_text, case.case_id, use_fakes=ALL_FAKES)
+    assert [view.round for view in views] == [1, 2]
+    assert views[1].dispute_cards[0].open_facts == ["F1. 查核疑點"]
+    assert "執行理由" not in views[1].model_dump_json()

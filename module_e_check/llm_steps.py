@@ -1,7 +1,7 @@
 """E：查核代理的 LLM 步驟（第二層 c 獨立檢索、d 判定）。
 
 成本控制：每一輪通常 2 次 LLM 呼叫（產生查詢 1 次、判定 1 次）；
-條文判讀題判 PASS 卻漏填事實對照時，補填 1 次，最多 3 次。
+條文判讀題判 PASS 卻漏答事實編號時，補填 1 次，最多 3 次。
 這裡直接用 common.llm.llm(json_mode=True) 並自己解析，不用 llm_json：
 llm_json 解析失敗會自動再呼叫一次，呼叫次數就無法控制。解析失敗時改用程式結果，不重試。
 檢索次數由程式寫死：每個要件 2 個查詢 × k=5。
@@ -71,6 +71,16 @@ def case_summary(case: Case) -> str:
     return "\n".join(lines)
 
 
+def numbered_facts(case: Case) -> dict[int, str]:
+    """案件事實依序編號（F1、F2…）；checker 用同一份編號檢查模型有沒有漏答。"""
+    return dict(enumerate((" ".join(t.split()) for t in case.internship.facts if t.strip()), start=1))
+
+
+def _facts_block(case: Case) -> str:
+    return ("\n".join(f"F{n}. {t}" for n, t in numbered_facts(case).items())
+            or "（前處理沒有擷取到事實；請依申請文字自行逐條列出並編號）")
+
+
 def _round_hint(view: CheckView) -> str:
     if view.round >= 2:
         return "\n※ 這是第二輪查核：只重查有爭點的要件，請依各要件的「爭點類型」調整方向。\n"
@@ -81,7 +91,9 @@ def _card_line(card: Optional[DisputeCard]) -> str:
     if card is None:
         return ""
     return (f"\n  爭點類型：{card.diff_type.value}（{ROUND2_HINTS[card.diff_type.value]}）"
-            f"\n  上一輪查核判定：{card.check_verdict.value}｜條號：{'、'.join(card.check_cites) or '無'}")
+            f"\n  上一輪查核判定：{card.check_verdict.value}｜條號：{'、'.join(card.check_cites) or '無'}"
+            + (f"\n  上一輪你認為不符或待確認的事實：{'；'.join(card.open_facts)}"
+               "（必須先回應，不可改成「無關」；要改成「符合」，須附這一輪片段中的條號）" if card.open_facts else ""))
 
 
 def _claim_line(f: ItemFinding, case: Case) -> str:
@@ -262,6 +274,7 @@ def judge(view: CheckView, targets: list[str], findings: dict[str, ItemFinding],
         cite_block="\n".join(cite_lines) or "（無）",
         program_block="\n".join(prog_lines),
         snippet_block="\n".join(snip_lines),
+        facts_block=_facts_block(view.case),
         item_ids="、".join(targets))
     data = call_json(prompt, kind="查核-補填" if refill else "查核-判定", max_new_tokens=8192)
     if data is None:

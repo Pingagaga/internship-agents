@@ -50,8 +50,8 @@ def _show(title: str, out, item_id: str) -> None:
 
 def main(real: bool) -> None:
     print(f"# E 驗收（工具：{'真模組' if real else 'stubs.fakes'}）")
-    n02 = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"]),
-           ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20250501:第4點"])]
+    n02 = [ClaimSummary(item_id="R_HOURS_PER_CREDIT", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"]),
+           ClaimSummary(item_id="R_HOURS_PER_TERM", verdict=Verdict.PASS, cites=["SCH-IMPL-20260423:第4點"])]
 
     llm_mod.reset_calls()
     t = _tools(real)
@@ -80,7 +80,7 @@ def main(real: bool) -> None:
     t = _tools(real)
     case = fakes.load_case("S2")
     s2 = [ClaimSummary(item_id=it.item_id, verdict=Verdict.PASS,
-                       cites=["DEPT-IMPL-20141008:第4條"] if it.item_id == "R_INSURANCE" else ["SCH-IMPL-20250501:第4點"])
+                       cites=["DEPT-IMPL-20141008:第4條"] if it.item_id == "R_INSURANCE" else ["SCH-IMPL-20260423:第4點"])
           for it in case.items]
     _show("3. S2：執行代理只引 DEPT-IMPL-20141008:第4條 判 PASS", run_checker(_view("S2", s2, t), t), "R_INSURANCE")
     print(f"- LLM 呼叫次數：{len(llm_mod.CALLS)}")

@@ -88,8 +88,8 @@ def test_checker_only_receives_claim_summaries(monkeypatch):
 @pytest.fixture
 def review_scenario(monkeypatch):
     item_id = "R_HOURS_PER_CREDIT"
-    school = "SCH-IMPL-20250501:第4點"
-    same_level = "SCH-IMPL-20250501:第5點"
+    school = "SCH-IMPL-20260423:第4點"
+    same_level = "SCH-IMPL-20260423:第5點"
     ministry = "MOE-LAW-COOP-20250623:第6-2條"
     case = fakes.load_case("N02")
     verify = fakes.citation_verify
@@ -188,7 +188,7 @@ def test_real_checker_without_model_goes_to_human(
     """查核模型沒有回答時，查核代理只是沿用執行代理的判定，不能當成查過。"""
     item = CaseItem(item_id="R_ORG_QUALIFICATION", type=ItemType.RULE_TEXT, question="實習合作機構資格")
     case = fakes.load_case("N02").model_copy(update={"items": [item]})
-    cite = f"SCH-IMPL-20250501:{article}"
+    cite = f"SCH-IMPL-20260423:{article}"
     original_checker = real_checker.run_checker
     checked = []
 
@@ -225,7 +225,7 @@ def test_unjudged_review_is_never_adopted(monkeypatch, item_type, exec_verdict):
     """不論執行代理判什麼，查核沒完成就轉人工，不進第二輪，紀錄寫得出原因。"""
     item = CaseItem(item_id="R_ORG_QUALIFICATION", type=item_type, question="實習合作機構資格")
     case = fakes.load_case("N02").model_copy(update={"items": [item]})
-    cite, rounds = "SCH-IMPL-20250501:第5點", []
+    cite, rounds = "SCH-IMPL-20260423:第5點", []
 
     def checker(view, tools):
         rounds.append(view.round)
@@ -247,7 +247,7 @@ def test_unjudged_review_is_never_adopted(monkeypatch, item_type, exec_verdict):
 
 def test_threshold_can_keep_high_with_independent_rule_calculation(monkeypatch):
     case = fakes.load_case("N02")
-    cite = "SCH-IMPL-20250501:第4點"
+    cite = "SCH-IMPL-20260423:第4點"
 
     def offline_llm(*args, **kwargs):
         raise RuntimeError("測試程式查核路徑")
@@ -319,7 +319,7 @@ def test_missing_documents_are_aggregated(review_scenario):
 @pytest.mark.parametrize("status", [DocStatus.UNVERIFIED, DocStatus.AMENDED, DocStatus.CURRENT])
 def test_unusable_citation_cannot_converge(review_scenario, status):
     run, item_id, same_level, _ = review_scenario
-    cite = "SCH-IMPL-20250501:第99點" if status == DocStatus.CURRENT else same_level
+    cite = "SCH-IMPL-20260423:第99點" if status == DocStatus.CURRENT else same_level
     report, _, _ = run(outcomes=(Verdict.PASS, Verdict.PASS), check_cite=cite, citation_status=status)
     assert report.overall == Verdict.DISPUTED
     assert report.items[0].confidence == Confidence.LOW
@@ -342,7 +342,7 @@ def test_different_levels_create_version_dispute(review_scenario):
 
 def test_resolved_conflict_caps_confidence_at_medium(review_scenario):
     run, _, _, ministry = review_scenario
-    school = "SCH-IMPL-20250501:第4點"
+    school = "SCH-IMPL-20260423:第4點"
     report, log, views = run(
         conflicts=(school, ministry), check_cite=ministry, statuses={school: DocStatus.AMENDED},
     )
@@ -355,7 +355,7 @@ def test_resolved_conflict_caps_confidence_at_medium(review_scenario):
 
 def test_resolved_conflict_without_preferred_evidence_cannot_converge(review_scenario):
     run, item_id, _, ministry = review_scenario
-    school = "SCH-IMPL-20250501:第4點"
+    school = "SCH-IMPL-20260423:第4點"
     report, _, views = run(conflicts=(school, ministry), outcomes=(Verdict.PASS, Verdict.PASS))
     assert [view.round for view in views] == [1, 2]
     assert report.human_review_items == [item_id]
@@ -381,7 +381,7 @@ def test_incomplete_checker_agreement_requires_followup(review_scenario, incompl
 
 def test_identical_mixed_level_cites_are_not_a_version_dispute(review_scenario):
     run, _, _, ministry = review_scenario
-    school = "SCH-IMPL-20250501:第4點"
+    school = "SCH-IMPL-20260423:第4點"
     _, _, views = run(
         exec_cites=[school, ministry], check_cite=ministry, added_cites=[school],
         outcomes=(Verdict.FAIL, Verdict.PASS),
@@ -390,9 +390,9 @@ def test_identical_mixed_level_cites_are_not_a_version_dispute(review_scenario):
 
 
 @pytest.mark.parametrize(("item_type", "rule_cite", "missing_docs", "expected"), [
-    (ItemType.THRESHOLD, "SCH-IMPL-20250501:第4點", [], Verdict.FAIL),
-    (ItemType.THRESHOLD, "SCH-IMPL-20250501:第99點", [], Verdict.DISPUTED),
-    (ItemType.DOCUMENT, "SCH-IMPL-20250501:第4點", ["CONTRACT"], Verdict.INSUFFICIENT),
+    (ItemType.THRESHOLD, "SCH-IMPL-20260423:第4點", [], Verdict.FAIL),
+    (ItemType.THRESHOLD, "SCH-IMPL-20260423:第99點", [], Verdict.DISPUTED),
+    (ItemType.DOCUMENT, "SCH-IMPL-20260423:第4點", ["CONTRACT"], Verdict.INSUFFICIENT),
 ])
 def test_invalid_agent_cite_does_not_override_program_evidence(
     review_scenario, item_type, rule_cite, missing_docs, expected,
@@ -411,7 +411,7 @@ def test_invalid_agent_cite_does_not_override_program_evidence(
 
 def test_unresolved_conflict_goes_directly_to_human(review_scenario):
     run, item_id, _, _ = review_scenario
-    cites = ("SCH-IMPL-20250501:第9點第1款", "DEPT-IMPL-20141008:第4條")
+    cites = ("SCH-IMPL-20260423:第9點第1款", "DEPT-IMPL-20141008:第4條")
     report, log, views = run(
         outcomes=(Verdict.FAIL,), conflicts=cites, check_cite=cites[1], search_status=(False,),
     )
@@ -426,7 +426,7 @@ def test_unresolved_conflict_goes_directly_to_human(review_scenario):
 
 def test_cross_level_department_conflict_cannot_be_auto_resolved(monkeypatch, review_scenario):
     run, item_id, _, _ = review_scenario
-    school, department = "SCH-IMPL-20250501:第9點第1款", "DEPT-IMPL-20141008:第4條"
+    school, department = "SCH-IMPL-20260423:第9點第1款", "DEPT-IMPL-20141008:第4條"
     monkeypatch.setattr(fakes, "rule_precedence", lambda cites: PrecedenceResult(
         cites=cites, preferred=school, basis="HIGHER_LEVEL", status="resolved",
     ))
@@ -470,7 +470,7 @@ def test_combined_threshold_failure_and_missing_document_keep_distinct_results(m
 def test_same_series_versions_create_version_dispute(monkeypatch, review_scenario):
     run, _, _, _ = review_scenario
     older_id = "SCH-IMPL-OLDER-TEST"
-    newer_id = "SCH-IMPL-20250501"
+    newer_id = "SCH-IMPL-20260423"
     newer = next(doc for doc in fakes.load_documents() if doc.doc_id == newer_id)
     monkeypatch.setattr(fakes, "load_documents", lambda: [
         newer.model_copy(update={"supersedes": [older_id]}),
@@ -592,7 +592,7 @@ def test_dispute_card_carries_checker_open_facts(monkeypatch):
     """查核代理第一輪的疑點要寫進爭點卡交給第二輪；執行代理的內容不在裡面。"""
     case = fakes.load_case("N02")
     item = case.items[0].model_copy(update={"type": ItemType.RULE_TEXT})
-    cite, views = "SCH-IMPL-20250501:第4點", []
+    cite, views = "SCH-IMPL-20260423:第4點", []
 
     def checker(view, tools):
         views.append(view)

@@ -80,9 +80,14 @@ ARTICLE_CHINESE_DOCS = {
 
 # 以「一、二、三…」作為頂層條號的法規／契約文件
 TOP_NUMERAL_TO_UNIT: dict[str, str] = {
-    "SCH-IMPL-20250501": "點",
+    "SCH-IMPL-20260423": "點",
     "MOE-CONTRACT-EMP-20231228": "條",
     "MOE-CONTRACT-NONEMP-20231228": "條",
+}
+
+# 官方 PDF 本身漏換行，頂層點次黏在前一點句尾；不補換行的話，後面各點會全部併進前一點。
+MISSING_LINE_BREAKS: dict[str, tuple[str, ...]] = {
+    "SCH-IMPL-20260423": ("六、實習機會媒合流程",),
 }
 
 _CN_NUM = r"[0-9一二三四五六七八九十百零〇兩]+"
@@ -221,6 +226,15 @@ def extract_pdf_text(pdf_path: Path, doc_id: str, pdftotext_exe: str) -> str:
             if 1 <= pno <= total:
                 pages[pno - 1] = _extract_plumber_page(pdf.pages[pno - 1], doc_id, pno)
     return "\f".join(pages[:total])
+
+
+def restore_line_breaks(doc_id: str, text: str) -> str:
+    """補回官方檔案漏掉的換行；找不到或出現多次就報錯，避免默默切錯。"""
+    for heading in MISSING_LINE_BREAKS.get(doc_id, ()):
+        if text.count(heading) != 1:
+            raise ValueError(f"{doc_id} 應恰有一處「{heading}」，請重新核對原始檔")
+        text = re.sub(rf"(?<=\S)[ \t]*{re.escape(heading)}", f"\n{heading}", text)
+    return text
 
 
 def extract_odt_text(odt_path: Path) -> str:
@@ -644,6 +658,7 @@ def build_all(only_ids: Optional[set[str]] = None) -> None:
         else:
             raise ValueError(f"不支援的檔案格式：{src}")
 
+        raw_text = restore_line_breaks(doc.doc_id, raw_text)
         (TEXT_DIR / f"{doc.doc_id}.txt").write_text(raw_text, encoding="utf-8")
         doc_chunks = chunk_document(doc, raw_text)
         all_chunks.extend(doc_chunks)

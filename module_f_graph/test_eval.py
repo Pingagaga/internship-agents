@@ -211,7 +211,7 @@ def test_no_rule_projects_c_output_only_at_agent_boundary(monkeypatch):
     monkeypatch.setattr(fakes, "case_extract", Mock(return_value=extracted))
     conflict = Conflict(conflict_id="C_TEST", topic=leaked, summary=leaked,
                         item_ids=["R_HOURS_PER_CREDIT"],
-                        cites=["SCH-IMPL-20250501:第4點"])
+                        cites=["SCH-IMPL-20260423:第4點"])
     monkeypatch.setattr(fakes, "rule_conflict", Mock(return_value=[conflict]))
     real_rule = Mock(wraps=fakes.rule_check)
     monkeypatch.setattr(fakes, "rule_check", real_rule)
@@ -282,7 +282,7 @@ def test_no_rule_projects_c_output_only_at_agent_boundary(monkeypatch):
 
 def test_reports_share_cleaned_checker_citations(tmp_path, monkeypatch):
     original_checker = fakes.run_checker
-    valid = "SCH-IMPL-20250501:第4點"
+    valid = "SCH-IMPL-20260423:第4點"
     malformed = "SECRET_TEST_SNIPPET"
 
     def checker(view, tools):
@@ -290,7 +290,7 @@ def test_reports_share_cleaned_checker_citations(tmp_path, monkeypatch):
         if "rule_check" not in tools:
             review = next(row for row in output.reviews if row.item_id == "R_HOURS_PER_CREDIT")
             review.cites = [malformed, valid + malformed]
-            review.added_cites = [f"SCH-IMPL-20250501：第 四 點", f"SCH-IMPL-20250501:{malformed}"]
+            review.added_cites = [f"SCH-IMPL-20260423：第 四 點", f"SCH-IMPL-20260423:{malformed}"]
         return output
 
     monkeypatch.setattr(fakes, "run_checker", checker)

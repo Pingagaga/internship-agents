@@ -72,7 +72,7 @@ def make_cite(doc_id: str, article_id: str = "", page: int | None = None) -> str
 
 
 def parse_cite(cite: str) -> tuple[str, str]:
-    """'SCH-IMPL-20250501:第4點第2款' → ('SCH-IMPL-20250501', '第4點第2款')"""
+    """'SCH-IMPL-20260423:第4點第2款' → ('SCH-IMPL-20260423', '第4點第2款')"""
     doc_id, _, art = cite.partition(":")
     return doc_id, art
 

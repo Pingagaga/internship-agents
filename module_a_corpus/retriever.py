@@ -174,7 +174,7 @@ def _query_expansions(query: str) -> list[str]:
     if ("指揮監督" in q or "考核" in q) and ("僱傭" in q or "契約" in q):
         return ["實習生勞務提供 學習訓練以外工作事實 合作機構 依法辦理勞工保險 職災保險 就業保險 健康保險 勞工退休金"]
     if "僱傭型" in q and "保險" in q:
-        return ["實習傷害保險費用 由各學系編列經費 或依實習合約規定支應"]
+        return ["學系應為實習學生投保校外實習團體傷害保險 並負擔保險費用"]
     if _is_org_assessment_query(q):
         return [
             "校外實習機構檢核 評估 篩選 實習職務 系所於實習前審查合作機構",
@@ -212,8 +212,8 @@ def _score_candidates(query: str, q_vec: np.ndarray, norms: list[str],
         # Apply the boost only to this exact rule and only for organization-review queries.
         chunks, _ = _load_chunks_with_norm()
         scores = scores + np.asarray([
-            0.10 if doc_ids[i] == "SCH-IMPL-20250501"
-            and chunks[i].article_id == "第5點"
+            0.10 if doc_ids[i] == "SCH-IMPL-20260423"
+            and chunks[i].article_id == "第5點第1款"
             else 0.0
             for i in indices
         ], dtype=np.float32)

@@ -70,13 +70,13 @@ def rule_check(case: Case, item_id: str) -> RuleCheckResult:
         cap = 80 * i.credits
         return RuleCheckResult(item_id=item_id, applicable=True, passed=i.hours <= cap,
                                formula=f"{i.hours:g} {'≤' if i.hours <= cap else '>'} 80 × {i.credits:g} = {cap:g}",
-                               cites=["SCH-IMPL-20250501:第4點"])
+                               cites=["SCH-IMPL-20260423:第4點"])
     if item_id == "R_HOURS_PER_TERM":
         if i.hours is None:
             return RuleCheckResult(item_id=item_id, applicable=True, missing_fields=["hours"])
         return RuleCheckResult(item_id=item_id, applicable=True, passed=i.hours <= 720,
                                formula=f"{i.hours:g} {'≤' if i.hours <= 720 else '>'} 720",
-                               cites=["SCH-IMPL-20250501:第4點"])
+                               cites=["SCH-IMPL-20260423:第4點"])
     if item_id == "R_CONTRACT":
         ok = "CONTRACT" in case.attachments
         return RuleCheckResult(item_id=item_id, applicable=True, passed=ok if ok else None,
@@ -94,8 +94,8 @@ def rule_resolve(case: Case) -> ResolveResult:
 def rule_conflict(case: Case, doc_ids: list[str]) -> list[Conflict]:
     if "R_INSURANCE" in [x.item_id for x in case.items]:
         return [Conflict(conflict_id="C1", topic="實習保險費用與責任", item_ids=["R_INSURANCE"],
-                         cites=["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"],
-                         summary="系級寫保險由企業自訂；校級寫傷害保險由系所編列或依合約支應")]
+                         cites=["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"],
+                         summary="系級寫保險由企業自訂；校級寫學系應投保團體傷害保險並負擔費用")]
     return []
 
 

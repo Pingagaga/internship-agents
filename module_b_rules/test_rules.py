@@ -36,7 +36,7 @@ MASTER = {"program": "碩士", "grade": 2}
 def test_hours_per_credit(credits, hours, passed, formula):
     r = tools.rule_check(make_case(credits=credits, hours=hours), "R_HOURS_PER_CREDIT")
     assert (r.applicable, r.passed, r.formula) == (True, passed, formula)
-    assert r.cites == ["SCH-IMPL-20250501:第4點"] and not r.missing_fields
+    assert r.cites == ["SCH-IMPL-20260423:第4點"] and not r.missing_fields
 
 
 @pytest.mark.parametrize("hours,passed,formula", [(720, True, "720 ≤ 720"), (721, False, "721 > 720")])
@@ -186,7 +186,7 @@ def test_text_and_fact_items_only_give_cites(item_id):
 def test_org_evaluation_validity(eval_year, academic_year, expired):
     r = tools.rule_check(make_case(org_eval_year=eval_year, academic_year=academic_year), "R_ORG_QUALIFICATION")
     assert r.applicable is True and r.passed is None and not r.missing_fields
-    assert "SCH-IMPL-20250501:第5點第1款" in r.cites
+    assert "SCH-IMPL-20260423:第5點第1款" in r.cites
     if expired:
         doc, = r.missing_docs
         assert f"{eval_year} 學年度" in doc and f"{academic_year} 學年度" in doc
@@ -257,7 +257,7 @@ def test_S2_insurance_conflict_needs_human():
     case = fakes.load_case("S2")
     found = tools.rule_conflict(case, tools.rule_resolve(case).applicable_doc_ids)
     assert [c.conflict_id for c in found] == ["C1"] and found[0].item_ids == ["R_INSURANCE"]
-    assert {"DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"} <= set(found[0].cites)
+    assert {"DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"} <= set(found[0].cites)
     p = tools.rule_precedence(found[0].cites)
     assert (p.status, p.preferred, p.basis) == ("needs_human", None, "DEPT_FIRST")
 
@@ -266,8 +266,8 @@ def test_conflict_needs_item_and_both_sides():
     assert conflict_ids(fakes.load_case("N02")) == []                       # 沒有審保險
     case = fakes.load_case("S2")
     assert conflict_ids(case, ["DEPT-IMPL-20141008"]) == []                 # 只有一邊
-    only_school = tools.rule_conflict(case, ["DEPT-IMPL-20141008", "SCH-IMPL-20250501"])
-    assert only_school[0].cites == ["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"]
+    only_school = tools.rule_conflict(case, ["DEPT-IMPL-20141008", "SCH-IMPL-20260423"])
+    assert only_school[0].cites == ["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"]
 
 
 def test_master_schedule_conflict_only_for_master():
@@ -279,13 +279,13 @@ def test_master_schedule_conflict_only_for_master():
 # ───── rule_precedence ─────
 
 def test_precedence_dept_first():
-    p = tools.rule_precedence(["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20250501:第9點第1款"])
+    p = tools.rule_precedence(["DEPT-IMPL-20141008:第4條", "SCH-IMPL-20260423:第9點第1款"])
     assert (p.status, p.preferred, p.basis) == ("needs_human", None, "DEPT_FIRST")
 
 
 def test_precedence_higher_level():
     law = "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
-    p = tools.rule_precedence(["SCH-IMPL-20250501:第9點第1款", law])
+    p = tools.rule_precedence(["SCH-IMPL-20260423:第9點第1款", law])
     assert (p.status, p.preferred, p.basis) == ("resolved", law, "HIGHER_LEVEL")
 
 
@@ -302,9 +302,9 @@ def test_precedence_newer_version(monkeypatch):
 
 
 @pytest.mark.parametrize("cites", [
-    ["SCH-IMPL-20250501:第9點", "SCH-ACAD-INFO-20261027:p2"],     # 同為校級
+    ["SCH-IMPL-20260423:第9點", "SCH-ACAD-INFO-20261027:p2"],     # 同為校級
     ["DEPT-IMPL-20141008:第4條", "DEPT-NOTICE-20261206:p1"],      # 同為系級
-    ["SCH-IMPL-20250501:第9點", "NO-SUCH-DOC:第1條"],             # 查不到文件
+    ["SCH-IMPL-20260423:第9點", "NO-SUCH-DOC:第1條"],             # 查不到文件
     [],
 ])
 def test_precedence_none(cites):
@@ -315,7 +315,7 @@ def test_precedence_none(cites):
 # ───── citation_verify ─────
 
 @pytest.mark.parametrize("cite", [
-    "SCH-IMPL-20250501:第4點", "SCH-IMPL-20250501:第四點", "SCH-IMPL-20250501：第 四 點第二款",
+    "SCH-IMPL-20260423:第4點", "SCH-IMPL-20260423:第四點", "SCH-IMPL-20260423：第 四 點第二款",
     "MOE-LAW-COOP-20250623:第6-1條第1項第3款", "MOE-LAW-COOP-20250623:第六條之一第一項第三款",
     "MOE-LAW-COOP-20250623:第6-1條第一項第三款", "MOE-FAQ-REVIEW-V3-20231228:Q12",
     # 規章庫只存了下層小段（第6-2條第1項第1款……），上層條號也算存在
@@ -327,10 +327,10 @@ def test_citation_exists(cite):
 
 
 @pytest.mark.parametrize("cite", [
-    "SCH-IMPL-20250501:第99點", "NO-SUCH-DOC:第1條", "MOE-LAW-COOP-20250623:第6-9條",
+    "SCH-IMPL-20260423:第99點", "NO-SUCH-DOC:第1條", "MOE-LAW-COOP-20250623:第6-9條",
     "MOE-FAQ-REVIEW-V3-20231228:Q123", "DEPT-NOTICE-20261206:p99",
-    "SCH-IMPL-20250501:", "SCH-IMPL-20250501", "",
-    "SCH-IMPL-20250501:第4",      # 條號沒寫完，不可當成第4點的上層
+    "SCH-IMPL-20260423:", "SCH-IMPL-20260423", "",
+    "SCH-IMPL-20260423:第4",      # 條號沒寫完，不可當成第4點的上層
 ])
 def test_citation_not_exists(cite):
     r = tools.citation_verify(cite)
@@ -339,8 +339,8 @@ def test_citation_not_exists(cite):
 
 def test_citation_parent_only():
     """第4點只有 4 款：第99款不算存在，但要看得出第4點是對的。"""
-    assert tools.citation_verify("SCH-IMPL-20250501:第4點第4款").exists
-    r = tools.citation_verify("SCH-IMPL-20250501:第4點第99款")
+    assert tools.citation_verify("SCH-IMPL-20260423:第4點第4款").exists
+    r = tools.citation_verify("SCH-IMPL-20260423:第4點第99款")
     assert (r.exists, r.exact_exists, r.parent_exists) == (False, False, True)
 
 
@@ -368,7 +368,7 @@ def test_missing_registry_falls_back_to_seed_with_warning(monkeypatch):
     with pytest.warns(UserWarning, match="documents.seed.csv"):
         assert len(tools._load_documents()) == 22
     with pytest.raises(FileNotFoundError):      # 切塊檔缺少時不可默默換成假資料
-        tools.citation_verify("SCH-IMPL-20250501:第4點")
+        tools.citation_verify("SCH-IMPL-20260423:第4點")
 
 
 # ───── 規則表本身 ─────
@@ -387,7 +387,7 @@ def test_structure_check_catches_mistakes(monkeypatch):
         "rules.yaml": {"rules": [{"item_id": "R_CONTRACT", "type": "FACT", "cites": ["NO-SUCH-DOC:第1條"]}],
                        "document_scope": {}},
         "conflicts.yaml": {"conflicts": [{"conflict_id": "C1", "kind": "對立", "item_ids": ["R_X"],
-                                          "summary": "該規定已失效", "cites": {"lower": [], "upper": ["SCH-IMPL-20250501:第4點"]}}]},
+                                          "summary": "該規定已失效", "cites": {"lower": [], "upper": ["SCH-IMPL-20260423:第4點"]}}]},
     }
     monkeypatch.setattr(tools, "_load_yaml", bad.__getitem__)
     text = "\n".join(check_rules.structure_problems())

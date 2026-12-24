@@ -9,7 +9,7 @@ from stubs import fakes
 
 
 _ALL_FAKES = set("ABCDE")
-_SCHOOL = "SCH-IMPL-20250501"
+_SCHOOL = "SCH-IMPL-20260423"
 _VALID_CITE = f"{_SCHOOL}:第4點"
 
 

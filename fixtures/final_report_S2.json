@@ -9,7 +9,7 @@
    "confidence": "MEDIUM",
    "cites": [
     "DEPT-IMPL-20141008:第4條",
-    "SCH-IMPL-20250501:第9點第1款"
+    "SCH-IMPL-20260423:第9點第1款"
    ],
    "reason": "系級為主、系級未規定處依校級；保險一項兩者衝突，另列。"
   },
@@ -18,7 +18,7 @@
    "verdict": "PASS",
    "confidence": "HIGH",
    "cites": [
-    "SCH-IMPL-20250501:第4點"
+    "SCH-IMPL-20260423:第4點"
    ],
    "reason": "300 ≤ 80 × 4 = 320"
   },
@@ -27,7 +27,7 @@
    "verdict": "PASS",
    "confidence": "HIGH",
    "cites": [
-    "SCH-IMPL-20250501:第4點"
+    "SCH-IMPL-20260423:第4點"
    ],
    "reason": "300 ≤ 720"
   },
@@ -46,9 +46,9 @@
    "confidence": "LOW",
    "cites": [
     "DEPT-IMPL-20141008:第4條",
-    "SCH-IMPL-20250501:第9點第1款"
+    "SCH-IMPL-20260423:第9點第1款"
    ],
-   "reason": "系級寫保險由企業自訂，校級寫傷害保險由系所編列或依合約支應，兩者衝突，需人工確認；另須看合約是否載明保險。",
+   "reason": "系級寫保險由企業自訂，校級寫學系應投保團體傷害保險並負擔費用，兩者衝突，需人工確認；另須看合約是否載明保險。",
    "missing_docs": [
     "CONTRACT",
     "INSURANCE_PROOF"
@@ -61,7 +61,7 @@
     ],
     "check_verdict": "DISPUTED",
     "check_cites": [
-     "SCH-IMPL-20250501:第9點第1款"
+     "SCH-IMPL-20260423:第9點第1款"
     ],
     "diff_type": "VERSION",
     "round": 2

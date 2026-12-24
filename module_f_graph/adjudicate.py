@@ -19,6 +19,11 @@ _SEARCH_REVIEW_NOTE = "查核代理未完成獨立檢索，請人工核對引文
 if TYPE_CHECKING:
     from .graph import _State
 
+_VERDICT_NAMES = {
+    Verdict.PASS: "「符合」", Verdict.FAIL: "「不符合」",
+    Verdict.INSUFFICIENT: "「證據不足」", Verdict.DISPUTED: "「有爭議」",
+}
+
 
 def overall_verdict(item_verdicts: Iterable[Verdict]) -> Verdict:
     """依規格聚合要件判定，空清單視為證據不足。"""
@@ -209,6 +214,11 @@ def adjudicate(
             else:
                 human_reason = "查核結果不完整" if incomplete else "兩代理判定未收斂"
                 verdict, reason = Verdict.DISPUTED, human_reason
+                if claim and review:
+                    # 寫出兩邊的判定與查核理由，讀報告的人才知道在爭什麼。
+                    reason += (f"：執行代理判{_VERDICT_NAMES[claim.verdict]}，"
+                               f"查核代理判{_VERDICT_NAMES[review.verdict]}")
+                    reason += f"（{review.feedback}）" if review.feedback else ""
 
             citation_error = bad_agent_cite or not cites or any(
                 not verify(cite).exists or verify(cite).status == DocStatus.AMENDED for cite in cites

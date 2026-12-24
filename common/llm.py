@@ -20,10 +20,11 @@ import time
 
 BACKEND = os.environ.get("LLM_BACKEND", "aistudio")      # "aistudio" | "local"
 # 型號會變動。跑不動時用 list_models() 查目前可用的，再設環境變數 LLM_MODEL。
-MODEL_ID = os.environ.get("LLM_MODEL", "gemini-3.6-flash")
+MODEL_ID = os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite")
 MAX_CALLS = int(os.environ.get("LLM_MAX_CALLS", "300"))  # 預算斷路器
 
 CALLS: list[dict] = []   # 呼叫類型、耗時、token 用量與停止原因
+REPLIES: list[dict] = []  # 模型回答原文，只供 runs/ 的執行紀錄使用；含案件內容，不可寫進一般日誌
 
 
 FAILED_ATTEMPTS: list[dict] = []
@@ -246,7 +247,9 @@ def llm(prompt: str, kind: str = "其他", max_new_tokens: int = 1024, json_mode
         )
         if reason == "MAX_TOKENS" and _require_complete.get():
             raise TruncatedOutput("模型達到輸出上限，JSON 回應可能不完整。")
-        return (r.text or "").strip()
+        text = (r.text or "").strip()
+        REPLIES.append({"kind": kind, "text": text})
+        return text
     import torch
     msgs = [{"role": "user", "content": prompt}]
     text = _tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
@@ -258,7 +261,9 @@ def llm(prompt: str, kind: str = "其他", max_new_tokens: int = 1024, json_mode
     n_in = enc["input_ids"].shape[1]
     _record(kind, n_in, len(out[0]) - n_in, time.time() - t0,
             max_output_tokens=max_new_tokens)
-    return _tok.decode(out[0][n_in:], skip_special_tokens=True).strip()
+    text = _tok.decode(out[0][n_in:], skip_special_tokens=True).strip()
+    REPLIES.append({"kind": kind, "text": text})
+    return text
 
 
 def llm_json(prompt: str, kind: str = "其他", max_new_tokens: int = 1024) -> dict | list:
@@ -283,4 +288,5 @@ def llm_json(prompt: str, kind: str = "其他", max_new_tokens: int = 1024) -> d
 
 def reset_calls() -> None:
     CALLS.clear()
+    REPLIES.clear()
     FAILED_ATTEMPTS.clear()

@@ -11,6 +11,7 @@ from functools import wraps
 import json
 from pathlib import Path
 import re
+import subprocess
 from time import perf_counter
 
 from common import llm
@@ -40,6 +41,43 @@ def _dump(value):
     return value
 
 
+def code_version() -> str:
+    """目前程式的 commit；有未提交的修改會註明。查不到時照實寫未知。"""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                              text=True, encoding="utf-8", timeout=10, check=True).stdout.strip()
+    try:
+        commit = git("rev-parse", "--short=12", "HEAD")
+        return commit + ("（另有未提交的修改）" if git("status", "--porcelain", "--untracked-files=no") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "未知"
+
+
+def _fact_checks(replies: list[dict], facts: list[str]) -> list[dict]:
+    """取出查核代理逐條核對的回答，照模型原樣記錄；讀不出來的略過，不補寫。"""
+    found = []
+    for reply in replies:
+        if reply["kind"] not in ("查核-判定", "查核-補填"):
+            continue
+        try:
+            reviews = json.loads(re.search(r"\{.*\}", reply["text"], re.S).group(0)).get("reviews") or []
+        except (AttributeError, json.JSONDecodeError):
+            continue
+        for review in reviews if isinstance(reviews, list) else []:
+            for fact in (review.get("fact_checks") or []) if isinstance(review, dict) else []:
+                if not isinstance(fact, dict):
+                    continue
+                text = str(fact.get("fact") or "")
+                number = re.match(r"\s*F(\d+)", text)
+                index = int(number.group(1)) - 1 if number else -1
+                found.append({
+                    "item_id": review.get("item_id"), "asked_again": reply["kind"] == "查核-補填",
+                    "answer": text, "case_fact": facts[index] if 0 <= index < len(facts) else None,
+                    "cite": str(fact.get("cite") or ""), "result": str(fact.get("result") or ""),
+                })
+    return found
+
+
 class AuditTrail:
     """收集一次執行的所有步驟。每一輪各自成為一步，後一輪不會覆寫前一輪。"""
 
@@ -51,6 +89,7 @@ class AuditTrail:
         self.final: dict | None = None
         self.error: str = ""
         self._searches: list[dict] = []
+        self._replies_from = 0
 
     # ───── 收集 ─────
 
@@ -78,6 +117,7 @@ class AuditTrail:
         def run(state):
             self._searches = []
             calls, failed, started = len(llm.CALLS), len(llm.FAILED_ATTEMPTS), perf_counter()
+            self._replies_from = len(llm.REPLIES)
             begun = datetime.now(timezone.utc).isoformat()
             step = {
                 "seq": len(self.steps) + 1, "node": node.__name__,
@@ -128,6 +168,9 @@ class AuditTrail:
                 "received_dispute_cards": _dump(state["dispute_cards"]),
                 "searches": self._label_searches(output.queries),
                 "reviews": _dump(output.reviews),
+                "fact_checks": _fact_checks(
+                    llm.REPLIES[self._replies_from:],
+                    [fact for fact in state["case"].internship.facts if fact.strip()]),
                 "completeness_ok": output.completeness_ok, "search_ok": output.search_ok,
             }
         if node == "adjudicate":
@@ -174,6 +217,7 @@ class AuditTrail:
             "case_id": self.case_id or (self.final or {}).get("case_id"),
             "started_at": self.started_at.isoformat(),
             "model": "模擬回應，未呼叫模型" if self.simulated else f"{llm.BACKEND}:{llm.MODEL_ID}",
+            "code_version": code_version(),
             "status": f"中途失敗：{self.error}" if self.error else "完成",
             "input": self.raw_text,
             "steps": self.steps,
@@ -225,6 +269,7 @@ def to_markdown(record: dict) -> str:
     totals = record["totals"]
     lines += [
         f"- 狀態：{record['status']}", f"- 開始時間（UTC）：{record['started_at']}", f"- 模型：{record['model']}",
+        f"- 程式版本：{record['code_version']}",
         f"- 合計：{totals['sec']} 秒；模型呼叫 {totals['llm_calls']} 次，失敗請求 {totals['failed_attempts']} 次；"
         f"token {_tokens(totals, record['simulated'])}",
         "", "## 輸入", "", record["input"], "", "## 步驟", "",
@@ -250,6 +295,13 @@ def to_markdown(record: dict) -> str:
             lines += ["| 要件 | 同意 | 查核判定 | 條號 | 理由 |", "| --- | --- | --- | --- | --- |"]
             lines += [f"| {review['item_id']} | {'同意' if review['agrees'] else '**不同意**'} | {review['verdict']} | "
                       f"{'、'.join(review['cites'])} | {_cell(review['feedback'])} |" for review in step["reviews"]] + [""]
+        # 「無關」留在 JSON，這裡只列有判斷的，方便閱讀。
+        judged = [fact for fact in step.get("fact_checks") or [] if fact["result"] != "無關"]
+        if judged:
+            lines += ["逐條核對案件事實（判為「無關」的只列在 JSON）：", "",
+                      "| 要件 | 案件事實 | 結果 | 條號 |", "| --- | --- | --- | --- |"]
+            lines += [f"| {fact['item_id']} | {_cell(fact['case_fact'] or fact['answer'])} | {fact['result']} | "
+                      f"{_cell(fact['cite'])} |" for fact in judged] + [""]
         if step.get("dispute_cards"):
             lines += ["爭點卡："] + [
                 f"- {card['item_id']}：執行 {card['exec_verdict']}，查核 {card['check_verdict']}，"

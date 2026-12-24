@@ -43,7 +43,7 @@ L0 規章庫與檢索（A）：22 份文件 → documents.csv、chunks.jsonl、e
 | --- | --- | --- |
 | `common/` | 全組（F 維護） | 介面合約 `contracts.py`、文字工具 `textnorm.py`、LLM 介面 `llm.py` |
 | `config/agents.yaml` | 全組（F 維護） | 每個代理能用的工具與看得到的資料 |
-| `fixtures/` | 全組（F 維護） | 測試案例 S2、N02、D01 與期望結果 |
+| `fixtures/` | 全組（F 維護） | 測試案例 S2、N02、D01、M01、D06、D07 與期望結果 |
 | `stubs/fakes.py` | 全組（F 維護） | 每個公開函式的假實作，供還沒接上真模組時使用 |
 | `tests/test_contracts.py` | 全組（F 維護） | 介面合約測試 |
 | `module_a_corpus/`、`data/meta/`、`data/corpus/` | A 曾詰淩 | 規章庫與檢索 |
@@ -89,9 +89,22 @@ python -m module_f_graph.demo --evidence MOE-LAW-COOP-20250623#30
 ```
 
 - **案例**：正式執行預設是 `module_f_graph/demo_cases/D07.txt`；離線模擬固定用 `D02.txt`（都是虛構）。`--case` 可換成同資料夾的其他案例或文字檔路徑。
-- **所需時間**：尚未實測。第一次執行還要下載 Embedding 模型。
-- **模型與外部服務**：Gemini API（預設 `gemini-3.6-flash`，可用環境變數 `LLM_MODEL` 更換）；Embedding 為本機 `BAAI/bge-m3`，第一次從 Hugging Face 下載。每案最多 12 次模型請求，含重試；模型忙線（503）時會自動等待再試，每個請求最多 6 次，不計入這 12 次，全案最多 24 次。
+- **所需時間**：一案約 30 到 80 秒，不含載入 Embedding 模型的時間（2026-12-23 在組員筆電上以 D07 實測 6 次）。模型忙線時會更久。第一次執行要先下載 Embedding 模型，請預留 20 分鐘以上。
+- **模型與外部服務**：Gemini API 免費層，`gemini-3.5-flash-lite`（全組統一，可用環境變數 `LLM_MODEL` 更換）；Embedding 為本機 `BAAI/bge-m3`，第一次從 Hugging Face 下載。每案最多 12 次模型請求，含重試；模型忙線（503）時會自動等待再試，每個請求最多 6 次，不計入這 12 次，全案最多 24 次。
 - **第二輪**：只有兩個代理判定不一致時才會發生，正式執行不保證每次都有。沒有進入第二輪時，畫面會提醒。
+
+### Windows PowerShell
+
+```powershell
+$env:GOOGLE_API_KEY = "你的金鑰"
+python -m module_f_graph.demo
+python -m module_f_graph.demo --evidence SCH-IMPL-20250501#5
+```
+
+### 案例來源
+
+- N02、D01 是期中提案的案例，S2 是期中提案的個案，M01 測試缺資料，都在 `fixtures/`。
+- D06、D07 是 2026-12-23 為了觀察「執行代理漏看規定」新增的。系統曾依這兩案的失敗紀錄修改，所以只示範流程，不代表準確率。正解與依據見 [`module_f_graph/demo_cases/README.md`](module_f_graph/demo_cases/README.md)。
 
 ### 執行紀錄怎麼看
 
@@ -101,10 +114,12 @@ python -m module_f_graph.demo --evidence MOE-LAW-COOP-20250623#30
 | --- | --- |
 | 查核代理的查詢原文與證據 id | `checker` 的 `searches` |
 | 同意或不同意、理由 | `checker` 的 `reviews` |
+| 逐條核對了哪些案件事實 | `checker` 的 `fact_checks` |
 | 為什麼退回、第二輪做了什麼 | 第一輪 `adjudicate` 的 `dispute_cards`；`round` 為 2 的 `checker` |
 | 結論、依據、信心 | `final` |
 | 每一步是誰做的 | `actor` |
 | 秒數與 token | 每一步的 `sec`、`llm`，合計在 `totals` |
+| 用哪個模型、哪個版本的程式 | `model`、`code_version` |
 
 查詢的 `source`：`llm` 是查核代理自行產生，`program` 是模型失敗時的程式備援，`unreported` 是查核模組沒有回報。檔名以「模擬_」開頭、`simulated` 為 `true` 的紀錄不是模型的真實判定。
 

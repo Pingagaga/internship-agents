@@ -13,7 +13,6 @@ _EXPECTED = json.loads(
     (Path(__file__).resolve().parents[1] / "fixtures" / "expected.json").read_text(encoding="utf-8")
 )
 _KNOWN_VERDICT_GAPS = {
-    ("S2", "R_APPLICABLE_RULES"): "S2 Fake 只提供效力待確認的系級第8條",
     ("S2", "R_DEPT_SCHEDULE"): "S2 Fake 只引用注意事項，沒有引用效力待確認的 2017 手冊",
 }
 _KNOWN_CITE_GAP = ("D01", "R_EMPLOYMENT_NATURE")

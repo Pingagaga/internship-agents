@@ -175,26 +175,7 @@ def _query_expansions(query: str) -> list[str]:
         return ["實習生勞務提供 學習訓練以外工作事實 合作機構 依法辦理勞工保險 職災保險 就業保險 健康保險 勞工退休金"]
     if "僱傭型" in q and "保險" in q:
         return ["學系應為實習學生投保校外實習團體傷害保險 並負擔保險費用"]
-    if _is_org_assessment_query(q):
-        return [
-            "校外實習機構檢核 評估 篩選 實習職務 系所於實習前審查合作機構",
-        ]
     return []
-
-
-def _is_org_assessment_query(query: str) -> bool:
-    """Whether a query concerns internship organization qualification or review."""
-    q = normalize(query)
-    has_org = any(term in q for term in ("機構", "公司", "企業", "合作單位"))
-    has_review_topic = any(
-        term in q
-        for term in (
-            "資格", "條件", "合法", "登記", "派遣", "職災", "勞動法",
-            "評估", "檢核", "篩選", "審查", "認定", "自行", "媒合",
-            "求職", "第一次合作", "首次合作", "事前", "未經系上",
-        )
-    )
-    return has_org and has_review_topic
 
 
 def _score_candidates(query: str, q_vec: np.ndarray, norms: list[str],
@@ -205,18 +186,6 @@ def _score_candidates(query: str, q_vec: np.ndarray, norms: list[str],
     for expanded in _query_expansions(query):
         expanded_vec = _encode_query(expanded)
         scores = np.maximum(scores, _score_query(expanded, expanded_vec, norms, indices, vectors))
-
-    if _is_org_assessment_query(query):
-        # This local school rule is easily outranked by broader Ministry eligibility
-        # clauses, even though it directly governs the department's prior screening.
-        # Apply the boost only to this exact rule and only for organization-review queries.
-        chunks, _ = _load_chunks_with_norm()
-        scores = scores + np.asarray([
-            0.10 if doc_ids[i] == "SCH-IMPL-20260423"
-            and chunks[i].article_id == "第5點第1款"
-            else 0.0
-            for i in indices
-        ], dtype=np.float32)
 
     q = normalize(query)
     if ("指揮監督" in q or "考核" in q) and ("僱傭" in q or "契約" in q):

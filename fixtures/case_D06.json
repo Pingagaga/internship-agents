@@ -1,0 +1,36 @@
+{
+ "case_id": "D06",
+ "student": {
+  "dept": "資訊管理學系",
+  "program": "學士",
+  "grade": 4
+ },
+ "internship": {
+  "course_type": "domestic",
+  "academic_year": 115,
+  "semester": "下",
+  "credits": 4,
+  "hours": 300,
+  "days_per_week": 3.5,
+  "org_name": "某資訊公司（虛構）",
+  "employment": "unknown",
+  "job_description": "系統開發助理",
+  "facts": [
+   "該公司依法登記，不從事派遣業務，最近二年沒有重大職業災害，也沒有違反勞動法規的紀錄",
+   "這家公司是學生自己在求職網站找到並談妥的，不是由系上公告或媒合"
+  ]
+ },
+ "attachments": [
+  "INTERN_PLAN",
+  "CONTRACT",
+  "INSURANCE_PROOF"
+ ],
+ "items": [
+  {
+   "item_id": "R_ORG_QUALIFICATION",
+   "type": "RULE_TEXT",
+   "question": "合作機構條件（依法設立、近二年無重大職災或違反勞動法規、非派遣業）"
+  }
+ ],
+ "raw_text": "資管系大四學生，115 學年度下學期申請國內產業實習 4 學分、共 300 小時，每週 3.5 天，實習機構為某資訊公司（虛構），擔任系統開發助理。該公司依法登記，不從事派遣業務，最近二年沒有重大職業災害，也沒有違反勞動法規的紀錄。這家公司是學生自己在求職網站找到並談妥的，不是由系上公告或媒合。已附實習計畫、實習合約與投保證明。"
+}

@@ -18,6 +18,8 @@ from .graph import review_case_recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).resolve().parent / "demo_cases"
+DEFAULT_CASE = "D07"
+SIMULATED_CASE = "D02"        # 離線腳本只準備了這一案
 SIMULATION_SCOPE = "所有模型回應都是預先寫好的腳本，檢索以關鍵字比對代替向量模型；其餘為正式程式"
 
 _ORG = "R_ORG_QUALIFICATION"
@@ -125,9 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--simulate", action="store_true", help="離線模擬，不呼叫模型")
     parser.add_argument("--evidence", metavar="ID", help="開啟一筆證據的條文原文")
-    parser.add_argument("--case", default="D02", help="demo_cases/ 內的案例名稱，或純文字檔路徑")
+    parser.add_argument("--case", help=f"demo_cases/ 內的案例名稱，或純文字檔路徑；預設 {DEFAULT_CASE}（離線模擬固定 {SIMULATED_CASE}）")
     parser.add_argument("--output-root", type=Path, default=ROOT / "runs")
     args = parser.parse_args(argv)
+    args.case = args.case or (SIMULATED_CASE if args.simulate else DEFAULT_CASE)
     if args.evidence:
         try:
             print(show_evidence(args.evidence))
@@ -135,8 +138,8 @@ def main(argv: list[str] | None = None) -> int:
             print(exc, file=sys.stderr)
             return 2
         return 0
-    if args.simulate and args.case != "D02":
-        parser.error("離線腳本只準備了 D02；其他案例請正式執行")
+    if args.simulate and args.case != SIMULATED_CASE:
+        parser.error(f"離線腳本只準備了 {SIMULATED_CASE}；其他案例請正式執行")
     if not args.simulate and llm.BACKEND == "aistudio":
         try:
             llm._get_key()
@@ -149,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"找不到案例：{args.case}")
     text = path.read_text(encoding="utf-8").strip()
 
-    print("離線模擬執行（判定是寫好的腳本）" if args.simulate else f"正式執行，模型 {llm.MODEL_ID}")
+    print("離線模擬執行（判定是寫好的腳本）" if args.simulate else f"正式執行，案例 {path.stem}，模型 {llm.MODEL_ID}")
     try:
         if args.simulate:
             with simulated_services():

@@ -174,3 +174,19 @@ def test_evaluation_saves_logs_for_both_required_run_modes(tmp_path):
     output = run_evaluation(output_root=tmp_path, case_ids=["S2"])
     names = [path.name for path in (output / "audit").glob("*.json")]
     assert any("S2_executor_" in name for name in names) and any("S2_full_" in name for name in names)
+
+
+@pytest.mark.parametrize(("args", "expected"), [
+    ([], "D07"), (["--case", "D02"], "D02"), (["--simulate"], "D02"),
+])
+def test_demo_default_case(monkeypatch, tmp_path, args, expected):
+    seen = []
+
+    def record(text, case_id, **_):
+        seen.append(case_id)
+        raise RuntimeError("測試只確認選到的案例")
+
+    monkeypatch.setattr(llm, "_get_key", lambda: "test")
+    monkeypatch.setattr(demo, "review_case_recorded", record)
+    assert demo.main([*args, "--output-root", str(tmp_path)]) == 1
+    assert seen == [expected]

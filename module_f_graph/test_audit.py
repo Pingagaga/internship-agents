@@ -8,7 +8,7 @@ from common import llm
 from common.contracts import (
     CheckOutput, CheckQuery, Claim, DocStatus, ExecOutput, ItemType, Review, RuleCheckResult, Verdict,
 )
-from module_f_graph import demo
+from module_f_graph import audit, demo
 from module_f_graph.graph import review_case, review_case_recorded
 from module_f_graph.run_eval import run_evaluation
 from stubs import fakes
@@ -174,3 +174,56 @@ def test_evaluation_saves_logs_for_both_required_run_modes(tmp_path):
     output = run_evaluation(output_root=tmp_path, case_ids=["S2"])
     names = [path.name for path in (output / "audit").glob("*.json")]
     assert any("S2_executor_" in name for name in names) and any("S2_full_" in name for name in names)
+
+
+@pytest.mark.parametrize(("args", "expected"), [
+    ([], "D07"), (["--case", "D02"], "D02"), (["--simulate"], "D02"),
+])
+def test_demo_default_case(monkeypatch, tmp_path, args, expected):
+    seen = []
+
+    def record(text, case_id, **_):
+        seen.append(case_id)
+        raise RuntimeError("測試只確認選到的案例")
+
+    monkeypatch.setattr(llm, "_get_key", lambda: "test")
+    monkeypatch.setattr(demo, "review_case_recorded", record)
+    assert demo.main([*args, "--output-root", str(tmp_path)]) == 1
+    assert seen == [expected]
+
+
+def test_record_keeps_fact_checks_version_and_both_reasons(disagreement, monkeypatch, tmp_path):
+    """逐條核對照模型原樣保存，且只記在當輪查核代理的步驟。"""
+    case = disagreement.model_copy(deep=True)
+    case.internship.facts = ["  ", "系上尚未評估機構", "已附合約"]
+    inner = fakes.run_checker
+
+    def checker(view, tools):
+        facts = [{"fact": "F1. 系上尚未評估機構", "cite": CITE, "result": "不符" if view.round == 1 else "待確認"},
+                 {"fact": "F2", "cite": "", "result": "無關"}, "格式錯誤"]
+        llm.REPLIES.append({"kind": "查核-查詢", "text": '{"reviews": [{"fact_checks": [{"fact": "不應出現"}]}]}'})
+        llm.REPLIES.append({"kind": "查核-判定", "text": "不是 JSON"})
+        llm.REPLIES.append({"kind": "查核-補填", "text": json.dumps(
+            {"reviews": [{"item_id": case.items[0].item_id, "fact_checks": facts}]}, ensure_ascii=False)})
+        return inner(view, tools)
+
+    monkeypatch.setattr(fakes, "case_extract", lambda *_: case)
+    monkeypatch.setattr(fakes, "run_checker", checker)
+    report, _, path = review_case_recorded(case.raw_text, "N02", ALL_FAKES, output_root=tmp_path)
+    llm.reset_calls()
+    record = _load(path)
+    first, second = [step["fact_checks"] for step in record["steps"] if step["node"] == "checker"]
+
+    assert [(fact["case_fact"], fact["result"]) for fact in first] == [("系上尚未評估機構", "不符"), ("已附合約", "無關")]
+    assert [fact["result"] for fact in second] == ["待確認", "無關"]
+    assert all(fact["asked_again"] for fact in first)
+    assert record["code_version"]
+    reason = report.items[0].reason
+    assert "執行代理判「符合」" in reason and "查核代理判「不符合」" in reason and "第2輪不同意" in reason
+    markdown = path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| 系上尚未評估機構 | 不符 |" in markdown and "程式版本" in markdown
+
+
+def test_code_version_unknown_without_git(monkeypatch):
+    monkeypatch.setattr(audit.subprocess, "run", lambda *_, **__: (_ for _ in ()).throw(FileNotFoundError()))
+    assert audit.code_version() == "未知"

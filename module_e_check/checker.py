@@ -10,14 +10,19 @@
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+import re
+import unicodedata
+from typing import Mapping, Optional, Sequence
 
 from common.contracts import (CheckOutput, CheckQuery, CheckView, ClaimSummary, DisputeCard, ErrorType,
                               ItemType, Review, SearchHit, Verdict)
 
-from .llm_steps import LLMDown, fallback_queries, judge, make_queries, run_search
+from .llm_steps import LLMDown, fallback_queries, judge, make_queries, numbered_facts, run_search
 from .program_checks import (CiteVerifier, ItemFinding, canon_cite, check_item, covers,
                              program_verdict, required_added, scrub)
+
+# 事實編號：「F1.」「【F1】」「(F1)」，或整格只寫數字；「2 學分」這類開頭的數字不算
+_FACT_NO = re.compile(r"[\s\[(【「]*F\s*(\d+)|\s*(\d+)\s*$", re.I)
 
 
 def _targets(view: CheckView) -> list[str]:
@@ -54,30 +59,119 @@ def listed_facts(llm_item: dict) -> list[dict]:
     return [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
 
 
-def needs_refill(f: ItemFinding, llm_item: dict) -> bool:
-    """條文判讀題判 PASS，卻沒有列出事實對照：是漏填，不是真的不同意，先請模型補填。"""
-    return (f.item_type == ItemType.RULE_TEXT and not listed_facts(llm_item)
-            and str(llm_item.get("verdict", "")).upper() == Verdict.PASS.value)
+def _result(check: dict) -> str:
+    """模型填的結果；去掉前後的標點與空白，避免「符合。」被當成不符合。"""
+    return str(check.get("result") or "").strip(" \t\r\n。．.，,「」『』\"'")
 
 
-def unresolved_facts(f: ItemFinding, llm_item: dict) -> list[tuple[str, str]]:
+def _fact_no(check: dict, facts: Mapping[int, str]) -> Optional[int]:
+    """這筆回答對應的事實編號；沒寫編號但照抄事實原文也算。對不到回 None。"""
+    text = unicodedata.normalize("NFKC", str(check.get("fact") or ""))
+    m = _FACT_NO.match(text)
+    if m:
+        return int(m.group(1) or m.group(2))
+    plain = "".join(text.split())
+    return next((n for n, t in facts.items()
+                 if "".join(unicodedata.normalize("NFKC", t).split()) == plain), None)
+
+
+def missing_facts(llm_item: dict, facts: Mapping[int, str]) -> list[str]:
+    """模型沒有回答的事實編號（facts 由程式編號）。"""
+    answered = {_fact_no(c, facts) for c in listed_facts(llm_item)}
+    return [f"F{n}. {text}" for n, text in facts.items() if n not in answered]
+
+
+def open_facts(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> list[str]:
+    """條文判讀題中，模型認為不符或待確認的事實；寫進爭點卡，第二輪必須回應。
+
+    有編號的用程式編號的原文，不用模型的改寫；對不到編號的保留模型寫的文字。
+    漏答的編號不算：那是沒有回答，不是有疑點。
+    """
+    if f.item_type != ItemType.RULE_TEXT:
+        return []
+    out = []
+    for c in listed_facts(llm_item):
+        if _result(c) in ("符合", "無關"):
+            continue
+        n = _fact_no(c, facts)
+        out.append(f"F{n}. {facts[n]}" if n in facts else " ".join(str(c.get("fact") or "未載明").split()))
+    return list(dict.fromkeys(out))
+
+
+def _split_cites(cite: object) -> list[str]:
+    return [c.strip() for c in re.split(r"[,，、；;]", str(cite or "")) if c.strip()]
+
+
+def unanswered_facts(llm_item: dict, facts: Mapping[int, str], card: Optional[DisputeCard],
+                     verify: CiteVerifier, retrieved: Sequence[str]) -> list[str]:
+    """上一輪的疑點中，這一輪沒有合格回應的。
+
+    合格：這一輪對同一項事實的回答全部是「符合」，且附的條號存在、出現在這一輪取回的片段中。
+    改成「無關」、沒有條號、條號不存在或沒有取回，都不合格。
+    只確認條號有取回，不能保證條文內容真的支持「符合」。
+    """
+    def key(fact: str) -> object:
+        n = _fact_no({"fact": fact}, facts)
+        return n if n in facts else "".join(unicodedata.normalize("NFKC", fact).split())
+
+    def settled(c: dict) -> bool:
+        cites = verify.valid(_split_cites(c.get("cite")))
+        return _result(c) == "符合" and any(covers(cites, canon_cite(r)) for r in retrieved)
+
+    out = []
+    for fact in card.open_facts if card else []:
+        answers = [c for c in listed_facts(llm_item) if key(str(c.get("fact") or "")) == key(fact)]
+        if not answers or not all(settled(c) for c in answers):
+            out.append(fact)
+    return out
+
+
+def merge_refill(first: dict, second: dict, facts: Mapping[int, str]) -> dict:
+    """採用補填後的判定；補填時沒有重答的編號，保留第一次的回答（模型可能只回答漏掉的那幾條）。
+
+    會補填代表第一次沒有「不符」或「待確認」，所以保留的只會是「符合」「無關」。
+    """
+    redone = {_fact_no(c, facts) for c in listed_facts(second)}
+    kept = [c for c in listed_facts(first) if _fact_no(c, facts) not in redone | {None}]
+    return {**second, "fact_checks": kept + listed_facts(second)}
+
+
+def needs_refill(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> bool:
+    """條文判讀題判 PASS，卻漏答事實編號或沒有核對任何事實：是漏填，不是真的不同意，先請模型補填。
+
+    已經指出不符或待確認時不補問：那是真的有問題，重問可能把它蓋掉。
+    """
+    if f.item_type != ItemType.RULE_TEXT or str(llm_item.get("verdict", "")).upper() != Verdict.PASS.value:
+        return False
+    results = [_result(c) for c in listed_facts(llm_item)]
+    if any(r not in ("符合", "無關") for r in results):
+        return False
+    return "符合" not in results or bool(missing_facts(llm_item, facts))
+
+
+def unresolved_facts(f: ItemFinding, llm_item: dict, facts: Mapping[int, str]) -> list[tuple[str, str]]:
     """條文判讀題中，沒有確認符合的事實：[(說明, 條號)]。其他題型不檢查。
 
-    只有 result 為「符合」才算通過；「不符合」「需待確認」等其他寫法一律視為未確認。
-    沒有列出任何事實，代表沒有核對，也算未確認。
+    「符合」「無關」以外的寫法（「不符合」「需待確認」等）一律視為未確認；漏答的編號也算。
+    至少要有一項「符合」：全部無關或沒有列出任何事實，代表沒有核對。
     """
     if f.item_type != ItemType.RULE_TEXT:
         return []
     checks = listed_facts(llm_item)
     if not checks:
         return [("未列出事實對照（補填後仍缺）", "")]
-    return [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
-            for c in checks if str(c.get("result") or "").strip() != "符合"]
+    out = [(f"{c.get('fact') or '未載明'}（{c.get('result') or '未填結果'}）", str(c.get("cite") or ""))
+           for c in checks if _result(c) not in ("符合", "無關")]
+    out += [(f"{text}（未核對）", "") for text in missing_facts(llm_item, facts)]
+    if not out and not any(_result(c) == "符合" for c in checks):
+        out.append(("沒有任何一項事實對照為符合", ""))
+    return out
 
 
 def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] = None,
                  llm_note: str = "", hits: Sequence[SearchHit] = (),
-                 card: Optional[DisputeCard] = None) -> Review:
+                 card: Optional[DisputeCard] = None, facts: Mapping[int, str] = {},
+                 retrieved: Sequence[str] = ()) -> Review:
     """把程式查核結果（與 LLM 判定，若有）合併成一筆 Review。
 
     合併規則（程式為主）：
@@ -88,6 +182,7 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     - error_type：程式查到的錯誤優先，其次才是 LLM 給的。
     - 第二輪（有爭點卡）沒有 LLM 判定 → 沿用上一輪查核判定且 agrees=False；爭點沒有重查，
       不可改用程式判定（那會沿用執行代理的判定，變成假的收斂）。
+    - 第二輪判 PASS，但上一輪的疑點沒有合格回應 → 不採 PASS。retrieved 是這一輪取回的全部條號。
     - 沒有取得支持判定的獨立證據 → feedback 加註，不改判定（DISPUTED 本來就轉人工，不加註）。
     """
     p_verdict, p_cites = program_verdict(f, verify)
@@ -108,12 +203,15 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
         llm_cites = verify.valid([str(c) for c in llm_item.get("cites") or []])
         llm_added = verify.valid([str(c) for c in llm_item.get("added_cites") or []])
         llm_fb = str(llm_item.get("feedback") or "")
-        open_facts = unresolved_facts(f, llm_item)
-        if llm_verdict == Verdict.PASS and open_facts:
+        unresolved_now = unresolved_facts(f, llm_item, facts)
+        unanswered = unanswered_facts(llm_item, facts, card, verify, retrieved)
+        if llm_verdict == Verdict.PASS and (unresolved_now or unanswered):
             # 有事實未確認符合、或根本沒有核對事實，卻判 PASS：不採 PASS。
             llm_verdict, llm_err, llm_agrees = Verdict.INSUFFICIENT, ErrorType.FACT_MISREAD, False
-            llm_cites = verify.valid([cite for _, cite in open_facts]) or llm_cites
-            llm_fb = "事實對照未全數符合：" + "；".join(text for text, _ in open_facts)
+            llm_cites = verify.valid([c for _, cite in unresolved_now for c in _split_cites(cite)]) or llm_cites
+            llm_fb = "；".join(part for part in (
+                "事實對照未全數符合：" + "；".join(text for text, _ in unresolved_now) if unresolved_now else "",
+                "上一輪的疑點未附這一輪取回的條號回應：" + "；".join(unanswered) if unanswered else "") if part)
 
     # 第二輪沒有 LLM 判定：爭點未重查，保留上一輪的判定與條號
     unresolved = (card is not None and llm_verdict is None
@@ -155,7 +253,9 @@ def build_review(f: ItemFinding, verify: CiteVerifier, llm_item: Optional[dict] 
     fb_parts = [*f.notes, llm_fb, llm_note, keep_note, gap_note]
     feedback = scrub("；".join(p for p in fb_parts if p)) or ("同意執行代理的判定" if agrees else "")
     return Review(item_id=f.item_id, agrees=agrees, verdict=verdict, cites=cites,
-                  error_type=err, feedback=feedback, added_cites=added)
+                  error_type=err, feedback=feedback, added_cites=added,
+                  open_facts=open_facts(f, llm_item, facts) if llm_item else [],
+                  judged=llm_verdict is not None)
 
 
 def _label_queries(view: CheckView, queries: dict[str, list[str]], findings: dict[str, ItemFinding],
@@ -227,15 +327,17 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         notes.append("LLM 判定輸出無法解析（僅程式查核）")
         judged = {}
 
-    # 漏填事實對照：只補問一次。補填失敗或仍漏填就保留原輸出，由 build_review 擋下 PASS
-    missing = [i for i in targets if judged and i in judged and needs_refill(findings[i], judged[i])]
+    # 漏答事實編號：只補問一次。補填失敗或仍漏答時，由 build_review 擋下 PASS
+    facts = numbered_facts(view.case)
+    missing = [i for i in targets if judged and i in judged and needs_refill(findings[i], judged[i], facts)]
     if missing:
         try:
             refilled = judge(view, missing, findings, cards, search, verify, refill=True) or {}
         except LLMDown:
             refilled = {}
-        judged.update({i: r for i, r in refilled.items() if listed_facts(r)})
+        judged.update({i: merge_refill(judged[i], r, facts) for i, r in refilled.items() if listed_facts(r)})
 
+    retrieved = list(dict.fromkeys(h.cite for i in targets for h in search.hits.get(i, []) if h.cite))
     reviews = []
     for i in targets:
         item = judged.get(i) if judged else None
@@ -243,6 +345,6 @@ def run_checker(view: CheckView, tools: dict) -> CheckOutput:
         # 檢索工具故障一律加註（不論 LLM 是否有判定），避免裁決把故障當成「沒有證據」
         note = "；".join(n for n in (search.note(i), llm_note) if n)
         reviews.append(build_review(findings[i], verify, item, note, search.hits.get(i, []),
-                                    cards.get(i)))
+                                    cards.get(i), facts, retrieved))
     return CheckOutput(reviews=reviews, completeness_ok=not layer1_bad, snippet_ids=snippet_ids,
                        search_ok=search.ok, queries=sent)

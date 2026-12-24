@@ -63,3 +63,12 @@ def test_d01_employment_nature_expected_cite():
     report, _ = review_case(case.raw_text, case_id, set("ABCDE"))
     item = next(item for item in report.items if item.item_id == item_id)
     assert set(item.cites).intersection(_EXPECTED[case_id]["must_cite_any"][item_id])
+
+
+@pytest.mark.parametrize("case_id", ["D06", "D07"])
+def test_demo_case_text_matches_fixture(case_id):
+    """Demo 用的申請文字與評測案例必須相同，正解才對得上。"""
+    text = (Path(__file__).parent / "demo_cases" / f"{case_id}.txt").read_text(encoding="utf-8").strip()
+    case = fakes.load_case(case_id)
+    assert case.raw_text == text
+    assert {item.item_id for item in case.items} == _EXPECTED[case_id]["items"].keys()

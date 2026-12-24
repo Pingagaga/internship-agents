@@ -59,5 +59,31 @@
    ]
   },
   "note": "申請書沒寫學分與總時數，缺 credits、hours（R_HOURS_PER_TERM 只缺 hours），應判證據不足並要求補件。不可捏造數字，也不可拿系級的 4 學分或每學分 80 小時上限回推。合約已附，R_CONTRACT 判符合。"
+ },
+ "D06": {
+  "overall": "DISPUTED",
+  "items": {
+   "R_ORG_QUALIFICATION": "DISPUTED"
+  },
+  "must_cite_any": {
+   "R_ORG_QUALIFICATION": [
+    "SCH-IMPL-20250501:第5點第4款",
+    "MOE-FAQ-REVIEW-V3-20231228:Q11"
+   ]
+  },
+  "note": "B 於 2026-12-24 依條文確認。校級寫『勿由學生自行尋覓』，教育部問答集寫學生自行尋找的機構須經學校評估審核，兩邊寫法不同；案件也沒寫系上是否評估過，因此轉人工。"
+ },
+ "D07": {
+  "overall": "FAIL",
+  "items": {
+   "R_ORG_QUALIFICATION": "FAIL"
+  },
+  "must_cite_any": {
+   "R_ORG_QUALIFICATION": [
+    "SCH-IMPL-20250501:第5點第1款",
+    "MOE-LAW-COOP-20250623:第6條第2項第7款"
+   ]
+  },
+  "note": "B 於 2026-12-24 依條文確認。機構應經學系檢核、評估與篩選，並派員現場評估；案件寫明從未評估，且打算實習開始後才訪視，違反順序。佐證：MOE-SLIDES-POLICY-20231228:p12、MOE-LETTER-1142300106:p1（實習前應落實評估）。與 D05 不同：D05 評估過但過期，補重新評估紀錄即可，屬證據不足。申請書只是沒提到評估時，不可比照判不符合。第6條第2項第7款是規章庫的條號，該段原文應為第4項，切塊時標錯。"
  }
 }

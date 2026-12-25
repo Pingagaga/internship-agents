@@ -1,0 +1,635 @@
+{
+  "schema_version": 1,
+  "simulated": false,
+  "simulation_scope": "",
+  "case_id": "N02_executor",
+  "started_at": "2026-12-25T09:44:43.856500+00:00",
+  "model": "aistudio:gemini-3.5-flash-lite",
+  "code_version": "fb74ffd6cf1c",
+  "status": "完成",
+  "input": "學生申請 6 學分、600 小時的校外實習，單學期完成。",
+  "steps": [
+    {
+      "seq": 1,
+      "node": "preprocess",
+      "actor": "程式（案件前處理，以模型擷取欄位）",
+      "action": "擷取案件欄位",
+      "round": null,
+      "started_at": "2026-12-25T09:44:43.872985+00:00",
+      "output": {
+        "case": {
+          "case_id": "N02",
+          "student": {
+            "dept": "",
+            "program": "其他",
+            "grade": null,
+            "admission_year": null,
+            "is_foreign": false
+          },
+          "internship": {
+            "course_type": "domestic",
+            "academic_year": null,
+            "semester": null,
+            "credits": 6.0,
+            "hours": 600.0,
+            "weeks": null,
+            "days_per_week": null,
+            "hours_per_day": null,
+            "hours_per_week": null,
+            "org_name": "",
+            "org_eval_year": null,
+            "employment": "unknown",
+            "job_description": "",
+            "facts": [
+              "學生申請 6 學分、600 小時的校外實習，單學期完成。"
+            ]
+          },
+          "attachments": [],
+          "items": [
+            {
+              "item_id": "R_APPLICABLE_RULES",
+              "type": "APPLICABILITY",
+              "question": "本案適用哪些規章與版本"
+            },
+            {
+              "item_id": "R_INSURANCE",
+              "type": "RULE_TEXT",
+              "question": "保險：團體意外／傷害保險；僱傭型另含勞健保、勞退"
+            },
+            {
+              "item_id": "R_CONTRACT",
+              "type": "DOCUMENT",
+              "question": "已簽實習合約，且載明必要事項"
+            },
+            {
+              "item_id": "R_HOURS_PER_CREDIT",
+              "type": "THRESHOLD",
+              "question": "每一學分實習時數至多 80 小時"
+            },
+            {
+              "item_id": "R_HOURS_PER_TERM",
+              "type": "THRESHOLD",
+              "question": "單一學期實習時數不超過 720 小時"
+            }
+          ],
+          "raw_text": "學生申請 6 學分、600 小時的校外實習，單學期完成。"
+        }
+      },
+      "sec": 0.0,
+      "llm": {
+        "calls": 0,
+        "failed_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "seq": 2,
+      "node": "scope",
+      "actor": "程式",
+      "action": "判斷是否在審查範圍",
+      "round": null,
+      "started_at": "2026-12-25T09:44:43.872985+00:00",
+      "output": {
+        "scope": {
+          "in_scope": true,
+          "out_of_scope_questions": [],
+          "reason": ""
+        }
+      },
+      "sec": 0.0,
+      "llm": {
+        "calls": 0,
+        "failed_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "seq": 3,
+      "node": "resolve",
+      "actor": "程式",
+      "action": "選出適用規章",
+      "round": null,
+      "started_at": "2026-12-25T09:44:43.872985+00:00",
+      "output": {
+        "applicable_doc_ids": [
+          "DEPT-IMPL-20141008",
+          "DEPT-HANDBOOK-20170101",
+          "DEPT-NOTICE-20261206",
+          "DEPT-ORG-FORM-20261206",
+          "SCH-IMPL-20260423",
+          "SCH-ACAD-INFO-20261027",
+          "SCH-CONTRACT-NONEMP-20261206",
+          "MOE-LAW-COOP-REASON-20250623",
+          "MOE-LETTER-1142300106",
+          "MOE-GUIDE-DOMESTIC-20231228",
+          "MOE-CONTRACT-EMP-20231228",
+          "MOE-CONTRACT-NONEMP-20231228",
+          "MOE-FAQ-REVIEW-V3-20231228",
+          "MOE-REVIEW-INDICATORS-20231228",
+          "MOE-SLIDES-POLICY-20231228",
+          "MOE-LAW-COOP-20250623"
+        ],
+        "excluded_docs": [
+          {
+            "doc_id": "MOE-GUIDE-OVERSEAS-20231228",
+            "reason": "本案為國內實習，海外實習手冊不適用"
+          },
+          {
+            "doc_id": "MOE-SLIDES-HEEACT-20231228",
+            "reason": "內容與 MOE-REVIEW-INDICATORS-20231228 相同，改用原始文件"
+          },
+          {
+            "doc_id": "MOE-PERF-REPORT-V14-20231228",
+            "reason": "內容與 MOE-REVIEW-INDICATORS-20231228 相同，改用原始文件"
+          },
+          {
+            "doc_id": "SCH-COMMITTEE-20230704",
+            "reason": "委員會設置辦法屬組織規程，不是申請案的審查要件"
+          },
+          {
+            "doc_id": "SCH-CONTRACT-EMP-20261206",
+            "reason": "內容與 MOE-CONTRACT-EMP-20231228 相同，改用原始文件"
+          },
+          {
+            "doc_id": "DEPT-COMMITTEE-20140521",
+            "reason": "委員會設置辦法屬組織規程，不是申請案的審查要件"
+          }
+        ]
+      },
+      "sec": 0.011,
+      "llm": {
+        "calls": 0,
+        "failed_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "seq": 4,
+      "node": "conflict",
+      "actor": "程式",
+      "action": "列出規章衝突",
+      "round": null,
+      "started_at": "2026-12-25T09:44:43.880148+00:00",
+      "output": {
+        "conflicts": [
+          {
+            "conflict_id": "C1",
+            "topic": "實習保險費用與責任",
+            "item_ids": [
+              "R_INSURANCE"
+            ],
+            "cites": [
+              "DEPT-IMPL-20141008:第4條",
+              "SCH-IMPL-20260423:第9點第1款",
+              "MOE-LAW-COOP-20250623:第6-1條第1項第3款"
+            ],
+            "summary": "系級寫保險由各企業自訂；校級寫學系應為實習學生投保團體傷害保險並負擔保險費用；教育部辦法寫學校應投保團體傷害保險並負擔保險費用。"
+          }
+        ]
+      },
+      "sec": 0.012,
+      "llm": {
+        "calls": 0,
+        "failed_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "seq": 5,
+      "node": "rules",
+      "actor": "程式",
+      "action": "計算門檻與檢查附件",
+      "round": null,
+      "started_at": "2026-12-25T09:44:43.895891+00:00",
+      "output": {
+        "rule_results": [
+          {
+            "item_id": "R_APPLICABLE_RULES",
+            "applicable": true,
+            "passed": null,
+            "formula": "",
+            "cites": [
+              "DEPT-IMPL-20141008:第2條",
+              "SCH-IMPL-20260423:第2點",
+              "MOE-LAW-COOP-20250623:第3條"
+            ],
+            "missing_fields": [],
+            "missing_docs": []
+          },
+          {
+            "item_id": "R_INSURANCE",
+            "applicable": true,
+            "passed": null,
+            "formula": "",
+            "cites": [
+              "DEPT-IMPL-20141008:第4條",
+              "SCH-IMPL-20260423:第9點第1款",
+              "MOE-LAW-COOP-20250623:第6-1條第1項第3款",
+              "MOE-CONTRACT-EMP-20231228:第7條",
+              "MOE-CONTRACT-NONEMP-20231228:第7條"
+            ],
+            "missing_fields": [],
+            "missing_docs": []
+          },
+          {
+            "item_id": "R_CONTRACT",
+            "applicable": true,
+            "passed": null,
+            "formula": "",
+            "cites": [
+              "MOE-LAW-COOP-20250623:第6-1條第1項",
+              "SCH-IMPL-20260423:第8點第1款"
+            ],
+            "missing_fields": [],
+            "missing_docs": [
+              "CONTRACT"
+            ]
+          },
+          {
+            "item_id": "R_HOURS_PER_CREDIT",
+            "applicable": true,
+            "passed": false,
+            "formula": "600 > 80 × 6 = 480",
+            "cites": [
+              "SCH-IMPL-20260423:第4點"
+            ],
+            "missing_fields": [],
+            "missing_docs": []
+          },
+          {
+            "item_id": "R_HOURS_PER_TERM",
+            "applicable": true,
+            "passed": true,
+            "formula": "600 ≤ 720",
+            "cites": [
+              "SCH-IMPL-20260423:第4點"
+            ],
+            "missing_fields": [],
+            "missing_docs": []
+          }
+        ]
+      },
+      "sec": 0.0,
+      "llm": {
+        "calls": 0,
+        "failed_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "seq": 6,
+      "node": "executor",
+      "actor": "執行代理",
+      "action": "提出判定",
+      "round": 1,
+      "started_at": "2026-12-25T09:44:43.895891+00:00",
+      "searches": [
+        {
+          "query": "本案適用哪些規章與版本 校外實習 產業實習 實施辦法 實施要點 適用對象",
+          "evidence_ids": [
+            "SCH-IMPL-20260423#1",
+            "MOE-GUIDE-DOMESTIC-20231228#12",
+            "SCH-IMPL-20260423#3",
+            "DEPT-IMPL-20141008#5",
+            "MOE-GUIDE-DOMESTIC-20231228#60"
+          ],
+          "error": "",
+          "source": "program"
+        },
+        {
+          "query": "輔仁大學 資訊管理系 產學合作實施辦法 審查",
+          "evidence_ids": [
+            "DEPT-HANDBOOK-20170101#6",
+            "DEPT-HANDBOOK-20170101#5",
+            "DEPT-IMPL-20141008#1",
+            "DEPT-HANDBOOK-20170101#2",
+            "DEPT-IMPL-20141008#4"
+          ],
+          "error": "",
+          "source": "program"
+        },
+        {
+          "query": "保險：團體意外／傷害保險；僱傭型另含勞健保、勞退 實習費用與保險 傷害保險 傷害醫療險 團體傷害保險 學系負擔保險費用 勞工保險 實習保險費用與責任",
+          "evidence_ids": [
+            "SCH-IMPL-20260423#16",
+            "MOE-CONTRACT-NONEMP-20231228#7",
+            "SCH-CONTRACT-NONEMP-20261206#7",
+            "MOE-CONTRACT-EMP-20231228#7",
+            "MOE-GUIDE-DOMESTIC-20231228#13"
+          ],
+          "error": "",
+          "source": "program"
+        },
+        {
+          "query": "實習之薪資與保險由各企業自訂 學生團體平安保險 勞健保 勞退",
+          "evidence_ids": [
+            "SCH-IMPL-20260423#16",
+            "MOE-CONTRACT-EMP-20231228#7",
+            "MOE-FAQ-REVIEW-V3-20231228#7",
+            "MOE-GUIDE-DOMESTIC-20231228#13",
+            "MOE-FAQ-REVIEW-V3-20231228#4"
+          ],
+          "error": "",
+          "source": "program"
+        }
+      ],
+      "claims": [
+        {
+          "item_id": "R_APPLICABLE_RULES",
+          "verdict": "PASS",
+          "cites": [
+            "SCH-IMPL-20260423:第1點",
+            "DEPT-IMPL-20141008:第1條"
+          ],
+          "key_facts": [
+            "學生申請6學分、600小時的校外實習，單學期完成。"
+          ],
+          "reasoning": "本案適用輔仁大學學生校外實習課程實施要點及資訊管理系學生產業實習實施辦法。"
+        },
+        {
+          "item_id": "R_INSURANCE",
+          "verdict": "DISPUTED",
+          "cites": [
+            "DEPT-IMPL-20141008:第4條",
+            "SCH-IMPL-20260423:第9點"
+          ],
+          "key_facts": [
+            "學生申請6學分、600小時之校外實習。"
+          ],
+          "reasoning": "因系級規定與校級及教育部規定對實習保險費用與責任之歸屬存有衝突，轉人工確認。"
+        },
+        {
+          "item_id": "R_CONTRACT",
+          "verdict": "INSUFFICIENT",
+          "cites": [
+            "MOE-LAW-COOP-20250623:第6-1條第1項",
+            "SCH-IMPL-20260423:第8點第1款"
+          ],
+          "key_facts": [
+            "缺少文件：CONTRACT"
+          ],
+          "reasoning": "尚未檢附必要文件：CONTRACT，請補件後再審。"
+        },
+        {
+          "item_id": "R_HOURS_PER_CREDIT",
+          "verdict": "FAIL",
+          "cites": [
+            "SCH-IMPL-20260423:第4點"
+          ],
+          "key_facts": [
+            "申請實習學分：6 學分",
+            "申請實習總時數：600 小時"
+          ],
+          "reasoning": "600 > 80 × 6 = 480"
+        },
+        {
+          "item_id": "R_HOURS_PER_TERM",
+          "verdict": "PASS",
+          "cites": [
+            "SCH-IMPL-20260423:第4點"
+          ],
+          "key_facts": [
+            "單一學期實習總時數：600 小時"
+          ],
+          "reasoning": "600 ≤ 720"
+        }
+      ],
+      "conflict_responses": {
+        "C1": "本項衝突涉及實習保險費用與責任，因系級與校級及教育部規定不一致，系統不自行選擇，直接判定為DISPUTED並轉由人工確認，同時並列衝突雙方與上位法規條號：DEPT-IMPL-20141008:第4條、SCH-IMPL-20260423:第9點第1款及MOE-LAW-COOP-20250623:第6-1條第1項第3款。"
+      },
+      "sec": 2.446,
+      "llm": {
+        "calls": 1,
+        "failed_attempts": 0,
+        "input_tokens": 5668,
+        "output_tokens": 389,
+        "total_tokens": 6057
+      }
+    }
+  ],
+  "final": null,
+  "totals": {
+    "sec": 2.469,
+    "llm_calls": 1,
+    "failed_attempts": 0,
+    "input_tokens": 5668,
+    "output_tokens": 389,
+    "total_tokens": 6057
+  },
+  "evidence": {
+    "SCH-IMPL-20260423#1": {
+      "chunk_id": "SCH-IMPL-20260423#1",
+      "doc_id": "SCH-IMPL-20260423",
+      "doc_name": "輔仁大學學生校外實習課程實施要點",
+      "level": "SCHOOL",
+      "date": "2026-04-23",
+      "status": "current",
+      "article_id": "第1點",
+      "cite": "SCH-IMPL-20260423:第1點",
+      "page": null,
+      "text": "一、本要點依輔仁大學產業實習暨產學合作委員會設置辧法第八條第一項規定訂定之。"
+    },
+    "MOE-GUIDE-DOMESTIC-20231228#12": {
+      "chunk_id": "MOE-GUIDE-DOMESTIC-20231228#12",
+      "doc_id": "MOE-GUIDE-DOMESTIC-20231228",
+      "doc_name": "大專校院推動學生校外實習課程作業參考手冊",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "",
+      "cite": "MOE-GUIDE-DOMESTIC-20231228:p9",
+      "page": 9,
+      "text": "六、 學生實習計畫校外實習課程之具體內容及實施方法,會因對應的產業類型或實習職務的不同,呈現相當多元化的發展。因此為強化實習品質以提升實習成效及維護實習學生權益之目的,系科應根據個別學生的學習狀況及實習職務內容等擬定個別實習計畫,為實習學生安排各階段實習內容,並加強企業之教育訓練與業界輔導教師輔導。個別實習計畫內容包含下列項目:\n(一) 基本資料:\n1. 學生姓名\n2. 實習單位名稱\n3. 實習期間\n4. 學校輔導教師\n5. 機構輔導教師\n(二) 實習學習內容:\n1. 實習課程目標\n2. 實習課程內涵\n3. 各階段實習內容具體規劃及時程分配\n4. 企業提供實習課程指導與資源說明\n5. 教師輔導訪視實習課程進行之規劃\n6. 業界專家輔導實習課程規劃\n(三) 實習成效考核與回饋:\n1. 實習成效考核指標或項目\n2. 實習成效與教學評核方式\n3. 實習課程後回饋規劃學校應於校內實習法規中訂定實習計畫相關審查機制,並應於學生"
+    },
+    "SCH-IMPL-20260423#3": {
+      "chunk_id": "SCH-IMPL-20260423#3",
+      "doc_id": "SCH-IMPL-20260423",
+      "doc_name": "輔仁大學學生校外實習課程實施要點",
+      "level": "SCHOOL",
+      "date": "2026-04-23",
+      "status": "current",
+      "article_id": "第3點",
+      "cite": "SCH-IMPL-20260423:第3點",
+      "page": null,
+      "text": "三、本校各學系(所、學位學程)開設校外實習課程應辦理事項:\n(一)依輔仁大學產業實習暨產學合作委員會設置辧法第六條規定訂定辦法並據以成立系級產業實習暨產學合作委員會。\n(二)各學系(所、學位學程)須明訂實習課程名稱、學分數、必選修別、實習時間、實習方式、作業繳交、成績考核標準,並訂定學生實習手冊,內容包含實習作業流程、實習輔導機制、不適應或轉介機制、緊急事故處理作業流程,以及其他校外實習相關作業規範和注意事項。\n(三)各學系(所、學位學程)之校外實習課程為必修者,因應特殊情形宜訂定替代課程,並經系院校級課程委員會審查後實施。"
+    },
+    "DEPT-IMPL-20141008#5": {
+      "chunk_id": "DEPT-IMPL-20141008#5",
+      "doc_id": "DEPT-IMPL-20141008",
+      "doc_name": "輔仁大學資訊管理系學生產業實習實施辦法",
+      "level": "DEPT",
+      "date": "2014-10-08",
+      "status": "unverified",
+      "article_id": "第5條",
+      "cite": "DEPT-IMPL-20141008:第5條",
+      "page": null,
+      "text": "第五條:有意參與產業實習之學生,可至本系佈告欄或網站上查詢與本身興趣或專長有關之產業實習企業;並依規定期限提出申請。逾期或額滿時即停止受理。"
+    },
+    "MOE-GUIDE-DOMESTIC-20231228#60": {
+      "chunk_id": "MOE-GUIDE-DOMESTIC-20231228#60",
+      "doc_id": "MOE-GUIDE-DOMESTIC-20231228",
+      "doc_name": "大專校院推動學生校外實習課程作業參考手冊",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "",
+      "cite": "MOE-GUIDE-DOMESTIC-20231228:p49",
+      "page": 49,
+      "text": "附件一 學生校外實習學習計畫表(範例)學生校外實習學習計畫表"
+    },
+    "DEPT-HANDBOOK-20170101#6": {
+      "chunk_id": "DEPT-HANDBOOK-20170101#6",
+      "doc_id": "DEPT-HANDBOOK-20170101",
+      "doc_name": "輔仁大學資訊管理學系產業實習手冊",
+      "level": "DEPT",
+      "date": "2017-01-01",
+      "status": "unverified",
+      "article_id": "",
+      "cite": "DEPT-HANDBOOK-20170101:p6",
+      "page": 6,
+      "text": "輔仁大學資訊管理系學生產業實習實施辦法經 90.05.02 系務會議通過經 101.10.31 系務會議通過修正經 103.10.08 產業實習委員會會議通過修正\n第一條:為使本系學生於大學修業期間,能於適當場所學習工作技能,並培養資訊管理專業能力,特訂定此辦法。\n第二條:本系大學部學生,於修畢第三學年課程後,均可申請參加本系所公告之產業實習機會,經審核通過後選修產業實習課程。\n第三條:任課老師應於每年實習課程開始 3 個月前發文至本系產學建教合作企業或其他公司,洽詢可提供該學年度產業實習之名額,俟收到回文確定產業實習企業名稱、名額、限制條件、實習地點、工作內容及實習期間後,即正式於佈告欄及網路上公佈,以提供學生申請。\n第四條:本系產業實習係屬產學合作教育,由企業代為訓練學生技術,有關學生實習之薪資與保險,由各企業自訂。本系僅授與產業實習學分。\n第五條:有意參與產業實習之學生,可至本系佈告欄或網站上查詢與本身興趣或專長有關之產業實習企業;並依規定期限提出申請。逾期或額滿時即停止受理。\n第六條:學生於產業實習期間,遇有困難無法解決時,應即向任課教師反映,俾視情況派員協助,以免影響產業實習活動之進行及爾後正常課業之學習。\n第七條:參加產業實習之學生,應攜帶產業實習企業指定之證件及物品,在任課教師的協助與聯繫下,依指定日期辦理報到。\n第八條:學生產業實習期間,需遵守本系與產業實習企業共同協定之有關規定,若有違反情事,應依修課規定,給予修課不及格之處分,並停止再選修產業實習課程之權利。\n第九條:任課教師應視需要安排訪視,並對學生每年產業實習狀況進行瞭解及檢討,除汰換不適合產業實習之企業單位外,另需積極洽詢新的產業實習企業,以提高學生參加產業實習之意願。\n第十條:本辦法如有其他未規定事項,得提送本系系務會議討論處理。\n第十一條:本辦法經系務會議通過後實施,修正時亦同。"
+    },
+    "DEPT-HANDBOOK-20170101#5": {
+      "chunk_id": "DEPT-HANDBOOK-20170101#5",
+      "doc_id": "DEPT-HANDBOOK-20170101",
+      "doc_name": "輔仁大學資訊管理學系產業實習手冊",
+      "level": "DEPT",
+      "date": "2017-01-01",
+      "status": "unverified",
+      "article_id": "",
+      "cite": "DEPT-HANDBOOK-20170101:p5",
+      "page": 5,
+      "text": "輔仁大學資訊管理學系產業實習委員會設置辦法經103.1.2 資管系102-4系務會議決議通過經103.4.1 資管系102-5系務會議修正通過\n103.5.21經院長核定實施\n第一條 為規劃及推動產業實習課程與活動,落實「學用合一」,特依據「輔仁大學產業實習委員會設置辦法」第五條規定,訂定「輔仁大學資訊管理學系產業實習委員會設置辦法」,設置本系產業實習委員會(以下簡稱本會)。\n第二條 本會任務如下:\n一、 分析總體及產業界等外部環境變化對本系未來發展及學生就業方向影響,針對系上課程結構、產業實習課程及活動提出規劃建議。\n二、 審核與合作單位簽訂之合約書、規劃及監督學生實習分發、實習輔導計畫執行與學生實習成效之評估,並協調處理系所學生權益及其他實習相關事宜。\n三、 分析本系畢業生就業資料庫,含畢業生就業滿意度、就業流向等。\n四、 上述資料應送系課程委員會報告討論後送院產業實習委員會審核。\n第三條 本會由系主任擔任主任委員,聘任委員 6~8 人,系課程委員會教師代表至少 1 人以上,校外產業界人士代表至少佔委員會 1/2 以上,另學生代表至少 1 名。本會委員任期 1 年,連選得連任。\n第四條 本會每學期召開一次,如有必要得召開臨時會議。\n第五條 本會須有二分之一以上委員出席,始得開議;決議採多數決。\n第六條 本辦法經系務會議通過後,報請院長核定後施行。修正時亦同。"
+    },
+    "DEPT-IMPL-20141008#1": {
+      "chunk_id": "DEPT-IMPL-20141008#1",
+      "doc_id": "DEPT-IMPL-20141008",
+      "doc_name": "輔仁大學資訊管理系學生產業實習實施辦法",
+      "level": "DEPT",
+      "date": "2014-10-08",
+      "status": "unverified",
+      "article_id": "第1條",
+      "cite": "DEPT-IMPL-20141008:第1條",
+      "page": null,
+      "text": "第一條:為使本系學生於大學修業期間,能於適當場所學習工作技能,並培養資訊管理專業能力,特訂定此辦法。"
+    },
+    "DEPT-HANDBOOK-20170101#2": {
+      "chunk_id": "DEPT-HANDBOOK-20170101#2",
+      "doc_id": "DEPT-HANDBOOK-20170101",
+      "doc_name": "輔仁大學資訊管理學系產業實習手冊",
+      "level": "DEPT",
+      "date": "2017-01-01",
+      "status": "unverified",
+      "article_id": "",
+      "cite": "DEPT-HANDBOOK-20170101:p2",
+      "page": 2,
+      "text": "目錄輔仁大學資訊管理學系產業實習課程實施計劃 ................................... 2輔仁大學資訊管理學系產業實習委員會設置辦法 ............................... 4輔仁大學資訊管理系學生產業實習實施辦法 ....................................... 5輔仁大學資訊管理學產業實習廠商申請表 ........................................... 6輔仁大學資訊管理系產業實習相關資料及注意事項 ........................... 7產業實習課程__學生須知__職場性騷擾 ............................................... 8輔仁大學資訊管理學系產業實習簽到表 ............................................... 9輔仁大學資訊管理學系產業實習課程評分表 ..................................... 10輔仁大學資訊管理學系產業實習報告書 ............................................. 11輔仁大學資訊管理學系產業實習-學生月誌 ........................................ 13"
+    },
+    "DEPT-IMPL-20141008#4": {
+      "chunk_id": "DEPT-IMPL-20141008#4",
+      "doc_id": "DEPT-IMPL-20141008",
+      "doc_name": "輔仁大學資訊管理系學生產業實習實施辦法",
+      "level": "DEPT",
+      "date": "2014-10-08",
+      "status": "unverified",
+      "article_id": "第4條",
+      "cite": "DEPT-IMPL-20141008:第4條",
+      "page": null,
+      "text": "第四條:本系產業實習係屬產學合作教育,由企業代為訓練學生技術,有關學生實習之薪資與保險,由各企業自訂。本系僅授與產業實習學分。"
+    },
+    "SCH-IMPL-20260423#16": {
+      "chunk_id": "SCH-IMPL-20260423#16",
+      "doc_id": "SCH-IMPL-20260423",
+      "doc_name": "輔仁大學學生校外實習課程實施要點",
+      "level": "SCHOOL",
+      "date": "2026-04-23",
+      "status": "current",
+      "article_id": "第9點",
+      "cite": "SCH-IMPL-20260423:第9點",
+      "page": null,
+      "text": "九、實習費用與保險:\n(一)學生校外實習期間,除學生團體平安保險外,學系(所、學位學程)應為實習學生投保校外實習團體傷害保險,並應負擔保險費用。\n(二)合作機構應為有從事學習訓練以外之勞務提供或工作事實之實習學生,依法辦理勞工保險、勞工職業災害保險、就業保險、全民健康保險及提繳勞工退休金等。海外實習依當地勞動法規辦理。\n(三)學生校外實習期間所需交通費、膳宿費及校外實習單位額外收取之實習費用,由校外實習學生自理。"
+    },
+    "MOE-CONTRACT-NONEMP-20231228#7": {
+      "chunk_id": "MOE-CONTRACT-NONEMP-20231228#7",
+      "doc_id": "MOE-CONTRACT-NONEMP-20231228",
+      "doc_name": "大專校院校外實習合作契約書-非僱傭關係",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "第7條",
+      "cite": "MOE-CONTRACT-NONEMP-20231228:第7條",
+      "page": null,
+      "text": "七、保險:乙方學生於實習期間,乙方應為學生投保校外實習團體意外險,並支付保險費。"
+    },
+    "SCH-CONTRACT-NONEMP-20261206#7": {
+      "chunk_id": "SCH-CONTRACT-NONEMP-20261206#7",
+      "doc_id": "SCH-CONTRACT-NONEMP-20261206",
+      "doc_name": "輔仁大學非僱傭型實習合約範本",
+      "level": "SCHOOL",
+      "date": "2026-12-06",
+      "status": "current",
+      "article_id": "第7條",
+      "cite": "SCH-CONTRACT-NONEMP-20261206:第7條",
+      "page": null,
+      "text": "第七條 (保險)乙方學生於實習期間,乙方應為學生投保校外實習團體意外險,並支付保險費。"
+    },
+    "MOE-CONTRACT-EMP-20231228#7": {
+      "chunk_id": "MOE-CONTRACT-EMP-20231228#7",
+      "doc_id": "MOE-CONTRACT-EMP-20231228",
+      "doc_name": "大專校院校外實習合作契約書-僱傭關係",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "第7條",
+      "cite": "MOE-CONTRACT-EMP-20231228:第7條",
+      "page": null,
+      "text": "七、保險及退休金:乙方學生於實習期間,甲方應依相關法規為乙方學生辦理勞工保險、勞工職業災害保險、就業保險、全民健康保險及提繳勞工退休金,並依規定支付保險費。乙方應為學生投保校外實習團體意外險,並支付保險費。"
+    },
+    "MOE-GUIDE-DOMESTIC-20231228#13": {
+      "chunk_id": "MOE-GUIDE-DOMESTIC-20231228#13",
+      "doc_id": "MOE-GUIDE-DOMESTIC-20231228",
+      "doc_name": "大專校院推動學生校外實習課程作業參考手冊",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "",
+      "cite": "MOE-GUIDE-DOMESTIC-20231228:p10",
+      "page": 10,
+      "text": "實習前完成訂定,並經實習學生及合作機構檢視後作為辦理依據。\n七、 實習保險學校規劃校外實習課程及尋求實習合作機構時,針對合作機構所能提供之實習環境與條件,應以專業學習為核心妥善規劃實習課程學習內涵。為強化學生校外實習之保障,實習期間除了學生平安保險外,學校或合作機構應至少為每位實習學生投保相關意外傷害保險。教育部每年均委託臺灣銀行辦理「大專校院校外實習學生團體保險」共同供應契約採購,讓參與實習學生可獲得傷害及傷害醫療保險的保障。投保期間依校外實習課程分為 12 個期程(1~12 月),投保費率採各職業類別固定費率,大專校院不同科系學生於相關保險期間,可以相同保費享有「傷害保險 200 萬元」及「傷害醫療險限額 5 萬元(含門診實支實付及住院日額給付)」之保障。此外,學生於實習過程中除學習外,倘有實際之勞務付出,則與合作機構間成立僱傭關係,實習學生並應受勞動基準法之保障,並由合作機構按勞工保險條例規定投保勞工保險。如學生在實習期間遇到意外傷害或職業災害等事故時,可受到勞工保險的保障及申請相關給付,藉此落實學生實習權益保障之維護。上述保險相關規範應於實習契約內容中載明,並讓實習學生瞭解保險內容。學校並應於實習前透過各種宣導形式,加強學生勞動權益意識以維護自身應有之權益。\n八、 實習合約「專科以上學校產學合作實施辦法」規範學校辦理校外實習,必須與實習合作機構簽訂校外實習合作契約書,且應於合約中明定下列事項:\n(一) 合作機構提供學生相關操作訓練,並配合學校指派之專責教師提供"
+    },
+    "MOE-FAQ-REVIEW-V3-20231228#7": {
+      "chunk_id": "MOE-FAQ-REVIEW-V3-20231228#7",
+      "doc_id": "MOE-FAQ-REVIEW-V3-20231228",
+      "doc_name": "推動大學校院實習課程書面審查作業學校常見問題v3",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "Q7",
+      "cite": "MOE-FAQ-REVIEW-V3-20231228:Q7",
+      "page": null,
+      "text": "Q7:勞僱型實習,實習機構已為學生投保勞保,是否仍需替學生投保團體保險?A7:學校規劃校外實習課程及尋求實習合作機構時,針對合作機構所能提供之實習環境與條件,應以專業學習為核心妥善規劃實習課程學習內涵。為強化學生校外實習之保障,實習期間除了學生平安保險外,學校或合作機構應至少為每位實習學生投保相關意外傷害保險。教育部每年均委託辦理「大專校院校外實習學生團體保險」共同供應契約採購,讓參與實習學生可獲得傷害及傷害醫療保險的保障。"
+    },
+    "MOE-FAQ-REVIEW-V3-20231228#4": {
+      "chunk_id": "MOE-FAQ-REVIEW-V3-20231228#4",
+      "doc_id": "MOE-FAQ-REVIEW-V3-20231228",
+      "doc_name": "推動大學校院實習課程書面審查作業學校常見問題v3",
+      "level": "MOE_GUIDE",
+      "date": "2023-12-28",
+      "status": "current",
+      "article_id": "Q4",
+      "cite": "MOE-FAQ-REVIEW-V3-20231228:Q4",
+      "page": null,
+      "text": "Q4:學生參加實習的保險證明,可否隨機請系上與實習機構要勞健保證明,並用抽樣的方式提供?A4:學校需提供完整保險資料。若是勞僱型實習,學校需要求雇主按照勞基法規定投保,且學校必須確認學生有依法投保,系應有完整資料。學校提供資料時可遮蔽個資。"
+    }
+  }
+}
